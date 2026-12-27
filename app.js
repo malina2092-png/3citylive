@@ -91,12 +91,13 @@ function closePanel() { $('panel').classList.remove('big', 'small'); sel = selSt
 $('close').onclick = () => { closePanel(); drawStops(); };
 const syncStar = () => { $('pfav').textContent = favs.includes(String(sel?.line).toUpperCase()) ? '★' : '☆'; };
 $('pfav').onclick = () => {
+  if (selStop) return toggleFavStop(selStop.stopId);
   const q = String(sel.line).toUpperCase();
   favs = favs.includes(q) ? favs.filter(f => f !== q) : [...favs, q];
   save('favs', favs); syncStar();
 };
 $('share').onclick = async () => {
-  const text = `Linia ${sel.line} → ${sel.headsign || ''}, pojazd ${sel.code}, ${delayText(sel.delay)}`;
+  const text = selStop ? `Przystanek ${stopName(selStop)}` : `Linia ${sel.line} → ${sel.headsign || ''}, pojazd ${sel.code}, ${delayText(sel.delay)}`;
   try {
     if (navigator.share) await navigator.share({ text, url: location.origin });
     else { await navigator.clipboard.writeText(text); $('status').textContent = 'Skopiowano'; }
@@ -200,35 +201,6 @@ async function drawShape(v, mine) {
   } catch (e) { console.error(e); }
 }
 
-// ---------- przystanek ----------
-function openStop(s) { closePanel(); selStop = s; $('panel').hidden = false; $('actions').hidden = true; $('content').innerHTML = ''; renderStop(); }
-
-async function renderStop() {
-  const s = selStop, mine = ++token;
-  const head = `<h2>${esc(stopName(s))}</h2><button data-favstop="${Number(s.stopId)}">${favStops.includes(s.stopId) ? '★ W ulubionych' : '☆ Dodaj do ulubionych'}</button>`;
-  if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
-  try {
-    const d = await api('gda-departures?stopId=' + s.stopId);
-    if (mine !== token) return;
-    const rows = (d.departures || []).slice(0, 20).map(x => `<div class="row"><b class="badge">${esc(x.routeShortName)}</b>
-      <span>${esc(x.headsign)}<br><span class="muted">${x.status === 'REALTIME' ? delayText(x.delayInSeconds) : 'wg rozkładu'}</span></span>
-      <b>${hm(x.estimatedTime)}</b></div>`).join('');
-    $('content').innerHTML = head + (rows || '<p>Brak najbliższych odjazdów.</p>');
-  } catch { if (mine === token) $('content').innerHTML = head + '<p>Nie udało się pobrać odjazdów.</p>'; }
-}
-
-$('content').onclick = e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const { vtab: t, stop, favstop } = b.dataset;
-  if (t) { vtab = t; renderVehicle(false); }
-  if (stop && stopById[stop]) { const s = stopById[stop]; openStop(s); map.setView([s.lat, s.lon], 16); }
-  if (favstop) {
-    const id = Number(favstop);
-    favStops = favStops.includes(id) ? favStops.filter(x => x !== id) : [...favStops, id];
-    save('favStops', favStops); renderStop();
-  }
-};
-
 // ---------- zakładki ----------
 const stopRow = s => `<button class="row" data-stop="${Number(s.stopId)}"><span>${esc(stopName(s))}</span><span>›</span></button>`;
 const plain = html => new DOMParser().parseFromString(String(html ?? ''), 'text/html').body.textContent.trim();
@@ -237,7 +209,7 @@ let tab = 'map';
 const pages = {
   favs: () => `<h2>Ulubione</h2><h3>Linie</h3>${favs.map(l => `<button class="row" data-line="${esc(l)}"><span><b class="badge">${esc(l)}</b></span><span>›</span></button>`).join('') || '<p class="muted">Otwórz filtr na mapie, wpisz linię i dotknij ☆.</p>'}
     <h3>Przystanki</h3>${favStops.map(id => stopById[id]).filter(Boolean).map(stopRow).join('') || '<p class="muted">Dotknij przystanku i dodaj go do ulubionych.</p>'}`,
-  times: () => `<h2>Rozkłady (Gdańsk)</h2><input id="q" type="search" placeholder="Nazwa przystanku"><div id="results"><p class="muted">Wpisz co najmniej 2 litery.</p></div>`,
+  times: () => timesPage(),
   msgs: () => '<h2>Komunikaty ZTM Gdańsk</h2><div id="msgs">Ładowanie…</div>',
   menu: () => `<h2>Menu</h2>
     <button class="row" data-theme="1"><span>Ciemna mapa</span><span>${dark ? 'tak' : 'nie'}</span></button>
@@ -251,6 +223,7 @@ async function showTab(t) {
   $('page').hidden = t === 'map';
   if (t === 'map') return map.invalidateSize();
   $('page').innerHTML = pages[t]();
+  if (t === 'times') return renderTimes();
   if (t !== 'msgs') return;
   try {
     const d = await api('gda-messages');
@@ -260,14 +233,10 @@ async function showTab(t) {
   } catch { if (tab === 'msgs') $('msgs').textContent = 'Nie udało się pobrać komunikatów.'; }
 }
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
-$('page').oninput = e => {
-  if (e.target.id !== 'q') return;
-  const q = e.target.value.trim().toLowerCase();
-  $('results').innerHTML = q.length < 2 ? '' : stops.filter(s => stopName(s).toLowerCase().includes(q)).slice(0, 40).map(stopRow).join('') || '<p>Nic nie znaleziono.</p>';
-};
 $('page').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if (tab === 'times') return timesClick(d);
   if (d.stop && stopById[d.stop]) { const s = stopById[d.stop]; showTab('map'); map.setView([s.lat, s.lon], 16); openStop(s); }
   if (d.line) { closePanel(); showTab('map'); $('search').hidden = false; $('line').value = d.line; map.setZoom(11); draw(); }
   if (d.theme) { dark = !dark; save('dark', dark); theme(); showTab('menu'); }
@@ -324,5 +293,4 @@ async function init() {
   };
   tick();
 }
-init();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

@@ -1,0 +1,215 @@
+// Panel przystanku i zakładka Rozkłady.
+let routes = null, stopLineIds = null, miniMap = null;
+let view = { name: 'lines' }, lineSearch = '', typeFilter = '', stopSearch = '', viewToken = 0, stopTab = 'dep';
+
+const getRoutes = async () => routes ||= (await api('gda-routes')).routes
+  .sort((a, b) => a.line.localeCompare(b.line, 'pl', { numeric: true }));
+const getStopLines = async () => stopLineIds ||= await api('gda-stoplines');
+const getTimes = async (routeId, date) => (await api(`gda-stoptimes?routeId=${routeId}&date=${date}`)).stopTimes;
+const typeIcon = t => t === 'TRAM' ? icons.tram : icons.bus;
+const typeClass = t => t === 'TRAM' ? 't-tram' : t === 'FERRY' ? 't-ferry' : 't-bus';
+
+// ---------- daty rozkładowe ----------
+const HOLIDAYS = ['2026-12-25', '2026-12-26', '2027-01-01', '2027-01-06', '2027-03-28', '2027-03-29', '2027-05-01',
+  '2027-05-03', '2027-05-16', '2027-05-27', '2027-08-15', '2027-11-01', '2027-11-11', '2027-12-24', '2027-12-25', '2027-12-26'];
+function dayType(date) {
+  const day = new Date(date + 'T12:00:00Z').getUTCDay();
+  return HOLIDAYS.includes(date) || day === 0 ? 'sun' : day === 6 ? 'sat' : 'work';
+}
+// Najbliższy dzień danego rodzaju, licząc od dzisiaj.
+function nextDate(type) {
+  const d = new Date(today() + 'T12:00:00Z');
+  for (let i = 0; i < 14; i++, d.setUTCDate(d.getUTCDate() + 1)) {
+    const s = d.toISOString().slice(0, 10);
+    if (dayType(s) === type) return s;
+  }
+  return today();
+}
+
+// ---------- panel przystanku ----------
+function toggleFavStop(id) {
+  id = Number(id);
+  favStops = favStops.includes(id) ? favStops.filter(x => x !== id) : [...favStops, id];
+  save('favStops', favStops);
+  $('pfav').textContent = favStops.includes(id) ? '★' : '☆';
+}
+
+function openStop(s) {
+  closePanel(); selStop = s; stopTab = 'dep';
+  $('panel').hidden = false; $('actions').hidden = false; $('content').innerHTML = '';
+  $('pfav').textContent = favStops.includes(s.stopId) ? '★' : '☆';
+  drawStops(); renderStop();
+}
+
+const features = f => !f ? '' : [['airConditioning', '❄', 'klimatyzacja'], ['wheelchairsRamp', '♿', 'rampa'], ['ticketMachine', '💳', 'biletomat'], ['usb', '🔌', 'USB'], ['bikeHolders', '🚲', 'uchwyty na rowery']]
+  .filter(([k]) => f[k] === true || f[k] === 1).map(([, i, n]) => `<span title="${n}">${i}</span>`).join(' ');
+
+function departureCard(x) {
+  const live = x.status === 'REALTIME';
+  const left = Math.max(0, Math.round((new Date(x.estimatedTime) - Date.now()) / 60000));
+  const vehicle = vehicles.find(v => v.city === 'gda' && v.code === String(x.vehicleCode));
+  const changed = live && x.theoreticalTime && hm(x.theoreticalTime) !== hm(x.estimatedTime);
+  return `<button class="card" ${vehicle ? `data-vehicle="${esc(vehicle.key)}"` : ''}>
+    <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName))?.type)}">${esc(x.routeShortName)}</span>
+    <span class="grow">${esc(x.headsign)}<br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''}</span>
+    <br><span class="muted">${features(fleet[x.vehicleCode])}</span></span>
+    <span class="when"><big>${left < 1 ? '&lt;1' : left} min</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds) ? 'late' : ''}">${hm(x.estimatedTime)}</span></span></button>`;
+}
+
+async function renderStop() {
+  const s = selStop, mine = ++token;
+  const head = `<div class="top"><div class="title"><span class="badge">${icons.timetable}</span><span>${esc(stopName(s))}</span></div><span class="muted">ID: ${Number(s.stopId)}</span></div>
+    <div class="tabs"><button data-stab="dep" class="${stopTab === 'dep' ? 'on' : ''}">Odjazdy</button><button data-stab="table" class="${stopTab === 'table' ? 'on' : ''}">Rozkład</button></div>`;
+  if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
+  if (stopTab === 'table') { showTab('times'); view = { name: 'table', stopId: s.stopId, type: dayType(today()) }; stopTab = 'dep'; return renderTimes(); }
+  try {
+    const d = await api('gda-departures?stopId=' + s.stopId);
+    if (mine !== token) return;
+    $('content').innerHTML = head + ((d.departures || []).slice(0, 20).map(departureCard).join('') || '<p>Brak najbliższych odjazdów.</p>');
+  } catch { if (mine === token) $('content').innerHTML = head + '<p>Nie udało się pobrać odjazdów.</p>'; }
+}
+
+$('content').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.stab) { stopTab = b.dataset.stab; renderStop(); }
+  const v = vehicles.find(x => x.key === b.dataset.vehicle);
+  if (v) { map.setView([v.lat, v.lon], 15); openVehicle(v); }
+});
+
+// ---------- zakładka Rozkłady ----------
+function timesPage() { return '<div id="tv">Ładowanie…</div>'; }
+
+const subTabs = on => `<div class="tabs wide"><button data-view="lines" class="${on === 'lines' ? 'on' : ''}">Linie</button><button data-view="stops" class="${on === 'stops' ? 'on' : ''}">Przystanki</button></div>`;
+
+async function renderTimes() {
+  const mine = ++viewToken, v = view;
+  if (!$('tv')) $('page').innerHTML = timesPage();
+  const put = html => {
+    if (mine !== viewToken || tab !== 'times') return false;
+    miniMap?.remove(); miniMap = null;
+    $('tv').innerHTML = html; return true;
+  };
+  try {
+    if (v.name === 'stops') {
+      put(subTabs('stops') + `<input id="q" type="search" placeholder="Nazwa przystanku" value="${esc(stopSearch)}"><div id="results"></div>`);
+      stopResults();
+    } else if (v.name === 'lines') {
+      const list = await getRoutes();
+      if (put(subTabs('lines') + `<input id="lq" type="search" placeholder="Wpisz linię" value="${esc(lineSearch)}">
+        <div class="types">${[['TRAM', icons.tram + ' Tramwaje'], ['BUS', icons.bus + ' Autobusy'], ['FERRY', 'Promy']].map(([k, n]) => `<button data-type="${k}" class="${typeFilter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <div class="grid" id="grid"></div>`)) lineGrid(list);
+    } else if (v.name === 'line') await renderLine(v, put);
+    else await renderTable(v, put);
+  } catch (e) {
+    console.error(e);
+    put(subTabs(v.name) + '<p>Nie udało się pobrać rozkładu. Spróbuj za chwilę.</p>');
+  }
+}
+
+function lineGrid(list) {
+  const q = lineSearch.trim().toUpperCase();
+  $('grid').innerHTML = list.filter(r => (!typeFilter || r.type === typeFilter) && r.line.toUpperCase().startsWith(q))
+    .map(r => `<button class="${typeClass(r.type)}" data-route="${Number(r.id)}">${typeIcon(r.type)} ${esc(r.line)}</button>`).join('') || '<p>Brak takiej linii.</p>';
+}
+
+function stopResults() {
+  const q = stopSearch.trim().toLowerCase();
+  $('results').innerHTML = q.length < 2 ? '<p class="muted">Wpisz co najmniej 2 litery.</p>' :
+    stops.filter(s => stopName(s).toLowerCase().includes(q)).slice(0, 60).map(s => `<div class="row"><span>${esc(stopName(s))}</span>
+      <button data-table="${Number(s.stopId)}">Rozkład</button><button data-live="${Number(s.stopId)}">Odjazdy</button></div>`).join('') || '<p>Nic nie znaleziono.</p>';
+}
+
+// Warianty trasy: jeden na każdą parę początek-koniec, ten z największą liczbą kursów.
+function directions(rows) {
+  const best = new Map();
+  const byTrip = new Map();
+  for (const run of splitRuns(rows.filter(r => !r.nonpassenger && !r.virtual))) {
+    const id = run[0].tripId;
+    if (!byTrip.has(id)) byTrip.set(id, { tripId: id, run, count: 0 });
+    const t = byTrip.get(id); t.count++;
+    if (run.length > t.run.length) t.run = run;
+  }
+  for (const t of byTrip.values()) {
+    const k = t.run[0].stopId + '>' + t.run.at(-1).stopId;
+    if (!best.has(k) || best.get(k).count < t.count) best.set(k, t);
+  }
+  return [...best.values()].sort((a, b) => b.count - a.count);
+}
+
+async function renderLine(v, put) {
+  const route = (await getRoutes()).find(r => r.id === v.routeId);
+  const dirs = directions(await getTimes(v.routeId, today()));
+  const back = `<button data-view="lines">‹ Linie</button><h2><span class="badge ${typeClass(route.type)}">${esc(route.line)}</span>${esc(route.name)}</h2>`;
+  if (!dirs.length) return put(back + '<p>Ta linia nie ma dziś kursów w rozkładzie.</p>');
+  const dir = dirs.find(d => d.tripId === v.tripId) || dirs[0];
+  const start = mins(dir.run[0].departureTime);
+  const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map(d => `<option value="${Number(d.tripId)}" ${d === dir ? 'selected' : ''}>${esc(stopName(stopById[d.run.at(-1).stopId]))} (od: ${esc(stopName(stopById[d.run[0].stopId]))})</option>`).join('')}</select></label>
+    <div id="mini"></div><div class="line">${dir.run.map((r, i) => `<div class="row"><span class="off">${mins(r.departureTime) - start} min</span><i>${i + 1}</i>
+      <span class="grow">${esc(stopName(stopById[r.stopId]))}</span>
+      <button data-table="${Number(r.stopId)}" data-only="${Number(v.routeId)}">Rozkład</button><button data-live="${Number(r.stopId)}">Odjazdy</button></div>`).join('')}</div>`);
+  if (!ok) return;
+  $('dir').onchange = e => { view = { ...v, tripId: Number(e.target.value) }; renderTimes(); };
+  const points = dir.run.map(r => stopById[r.stopId]).filter(Boolean).map(s => [s.lat, s.lon]);
+  if (!points.length) return;
+  const mini = miniMap = L.map('mini').fitBounds(points);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(mini);
+  let shape = points;
+  try {
+    const d = await api(`gda-shape?routeId=${v.routeId}&tripId=${dir.tripId}&date=${today()}`);
+    shape = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
+  } catch (e) { console.error(e); }
+  if (miniMap !== mini) return;
+  L.polyline(shape, { color: '#22c55e', weight: 5 }).addTo(mini);
+}
+
+async function renderTable(v, put) {
+  const stop = stopById[v.stopId];
+  const head = `<button data-view="${v.only ? 'back' : 'stops'}">‹ Wróć</button><h2>${esc(stopName(stop))}</h2>
+    <div class="tabs wide">${[['work', 'Dni robocze'], ['sat', 'Soboty'], ['sun', 'Niedziele i święta']].map(([k, n]) => `<button data-day="${k}" class="${v.type === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  put(head + '<p>Ładowanie rozkładu…</p>');
+  const [all, byStop] = await Promise.all([getRoutes(), getStopLines()]);
+  const ids = v.only ? [v.only] : byStop[v.stopId] || [];
+  const date = nextDate(v.type);
+  const results = await Promise.allSettled(ids.map(async id => {
+    const line = all.find(r => r.id === id)?.line || id;
+    const found = [];
+    for (const run of splitRuns(await getTimes(id, date))) run.forEach((r, i) => {
+      // ostatni przystanek kursu to przyjazd, nie odjazd
+      if (r.stopId === v.stopId && i < run.length - 1 && !r.nonpassenger && !r.virtual)
+        found.push({ t: mins(r.departureTime), line, brigade: r.busServiceName, to: stopName(stopById[run.at(-1).stopId]) });
+    });
+    return found;
+  }));
+  const deps = results.flatMap(r => r.value || []).sort((a, b) => a.t - b.t);
+  const failed = results.filter(r => r.status === 'rejected').length;
+  const hours = new Map();
+  for (const d of deps) { const h = Math.floor(d.t / 60) % 24; if (!hours.has(h)) hours.set(h, []); hours.get(h).push(d); }
+  put(head + `<p class="muted">Rozkład na ${date}${failed ? ` · nie pobrano linii: ${failed}` : ''}</p>` + (deps.length ? `<table><tr><th>Godzina</th><th>Minuty (linia, brygada, kierunek)</th></tr>${[...hours].map(([h, list]) =>
+    `<tr><th>${h}</th><td>${list.map(d => `<div><b>${String(d.t % 60).padStart(2, '0')}</b> <span class="muted">${esc(d.line)}${d.brigade ? ' · ' + esc(d.brigade) : ''} → ${esc(d.to)}</span></div>`).join('')}</td></tr>`).join('')}</table>` : '<p>Brak odjazdów w tym dniu.</p>'));
+}
+
+let previousLine = null;
+function timesClick(d) {
+  if (d.view) view = d.view === 'back' && previousLine ? previousLine : { name: d.view === 'stops' ? 'stops' : 'lines' };
+  else if (d.type) typeFilter = typeFilter === d.type ? '' : d.type;
+  else if (d.route) view = { name: 'line', routeId: Number(d.route) };
+  else if (d.day) view = { ...view, type: d.day };
+  else if (d.table) {
+    previousLine = view.name === 'line' ? view : null;
+    view = { name: 'table', stopId: Number(d.table), type: dayType(today()), only: d.only ? Number(d.only) : null };
+  } else if (d.live) {
+    const s = stopById[d.live];
+    if (s) { showTab('map'); map.setView([s.lat, s.lon], 16); openStop(s); }
+    return;
+  } else return;
+  renderTimes();
+  $('page').scrollTop = 0;
+}
+
+$('page').addEventListener('input', e => {
+  if (e.target.id === 'q') { stopSearch = e.target.value; stopResults(); }
+  if (e.target.id === 'lq') { lineSearch = e.target.value; lineGrid(routes); }
+});
+
+getRoutes().catch(console.error);
+init();

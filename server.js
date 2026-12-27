@@ -8,6 +8,8 @@ const CKAN = 'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a
 const SOURCES = {
   'gda-vehicles': ['https://ckan2.multimediagdansk.pl/gpsPositions?v=2', 10],
   'gda-stops':    [CKAN + '/4c4025f0-01bf-41f7-a39f-d156d201b82b/download/stops.json', 3600, slimStops],
+  'gda-routes':   [CKAN + '/22313c56-5acf-41c7-a5fd-dc5dc72b3851/download/routes.json', 3600, data => slimRoutes(data)],
+  'gda-stoplines': [CKAN + '/3115d29d-b763-4af5-93f6-763b835967d6/download/stopsintrip.json', 3600, data => stopLines(data)],
   'gda-fleet':    ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/baza-pojazdow.json?v=2', 86400],
   'gdy-vehicles': ['https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions', 15],
   'gda-messages': ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/bsk.json?v=2', 60],
@@ -16,7 +18,7 @@ const SOURCES = {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const cache = new Map();
-const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 // Zbiera przystanki ze wszystkich list w pliku; nowsza data nadpisuje starszą.
 function slimStops(data) {
@@ -48,6 +50,38 @@ async function allStops() {
   return JSON.stringify({ stops: [...byId.values()] });
 }
 
+const yes = v => v === true || Number(v) === 1;
+
+// Rozkład linii ma kilka MB, więc zostawiamy tylko używane pola.
+function slimTimes(data) {
+  return { stopTimes: (data.stopTimes || []).map(r => ({
+    tripId: r.tripId, busServiceName: r.busServiceName, stopId: r.stopId, stopSequence: r.stopSequence,
+    departureTime: r.departureTime, arrivalTime: r.arrivalTime,
+    onDemand: yes(r.onDemand), nonpassenger: yes(r.nonpassenger), virtual: yes(r.virtual),
+  })) };
+}
+
+// Linie ze wszystkich dat w pliku, bez powtórzeń.
+function slimRoutes(data) {
+  const byId = new Map();
+  for (const key of Object.keys(data).sort()) for (const r of data[key]?.routes || data[key] || [])
+    if (r?.routeId != null) byId.set(r.routeId, { id: r.routeId, line: String(r.routeShortName), name: r.routeLongName || '', type: r.routeType });
+  if (!byId.size) throw new Error('nieznany format listy linii');
+  console.log('linie:', byId.size);
+  return { routes: [...byId.values()] };
+}
+
+// Dla każdego przystanku numery linii, które przez niego jadą.
+function stopLines(data) {
+  const out = {};
+  for (const key of Object.keys(data)) for (const r of data[key]?.stopsInTrip || (Array.isArray(data[key]) ? data[key] : []))
+    if (r?.stopId != null) (out[r.stopId] ||= new Set()).add(r.routeId);
+  const ids = Object.keys(out);
+  if (!ids.length) throw new Error('nieznany format powiązań przystanków z liniami');
+  console.log('przystanki z liniami:', ids.length);
+  return Object.fromEntries(ids.map(k => [k, [...out[k]]]));
+}
+
 async function get(url, ttl, transform) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.time < ttl * 1000) return hit.body;
@@ -73,7 +107,7 @@ http.createServer(async (req, res) => {
     if (name === 'gda-departures' && id('stopId'))
       src = [GDA + 'departures?stopId=' + q('stopId'), 15];
     if (name === 'gda-stoptimes' && id('routeId') && date)
-      src = [GDA + 'stopTimes?date=' + q('date') + '&routeId=' + q('routeId'), 3600];
+      src = [GDA + 'stopTimes?date=' + q('date') + '&routeId=' + q('routeId'), 3600, slimTimes];
     if (name === 'gda-shape' && id('routeId') && id('tripId') && date)
       src = [GDA + 'shapes?date=' + q('date') + '&routeId=' + q('routeId') + '&tripId=' + q('tripId'), 3600];
     if (!src) { res.writeHead(404); return res.end(); }

@@ -56,3 +56,20 @@ svg{width:1.1em;height:1.1em;fill:currentColor;vertical-align:-.15em}
 .line .row::before{content:"";position:absolute;left:9px;top:0;bottom:0;width:4px;background:#1d4ed8}
 .line i{position:absolute;left:3px;top:50%;margin-top:-8px;width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid #1d4ed8}
 .when{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.t-tram{--c:#3b82f6}.t-bus{--c:#14b8a6}.t-ferry{--c:#a855f7}
+.badge.t-bus{background:#0f766e}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.grid button{background:none;border:1px solid var(--c);padding:12px}
+.types{display:flex;gap:8px;margin:10px 0}.types button{flex:1;font-size:13px}.types .on{outline:2px solid #2dd4bf}
+.tabs.wide button{flex:1}
+.card{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:none;border:1px solid #3a3f46;margin-bottom:8px;padding:10px}
+.grow{flex:1;min-width:0}big{font-size:20px;font-weight:700}.live{font-style:normal;color:#22c55e}
+.row button{font-size:12px;padding:6px 8px}
+.off{width:48px;font-size:12px;color:#9aa0a6;flex:none}
+.line .off~i{position:static;margin:0;width:24px;height:24px;flex:none;border:0;background:#1d4ed8;font:700 12px/24px system-ui;font-style:normal;text-align:center}
+.line .off~i~span{flex:1}
+.line .row:has(.off){padding-left:2px}.line .row:has(.off)::before{left:68px;z-index:0}.line .off~i{position:relative;z-index:1}
+#mini{height:240px;border:2px solid #0f766e;border-radius:10px;margin:10px 0;position:relative;z-index:0}
+select{display:block;width:100%;font-size:16px;padding:10px;margin-top:4px;border-radius:10px;background:#1a1d21;color:inherit;border:1px solid #3a3f46}
+table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #3a3f46;padding:8px;text-align:left;vertical-align:top}th:first-child{width:64px;border-right:1px solid #3a3f46}
+.line .row .off{flex:none}.line .row .off~i{left:auto;top:auto}

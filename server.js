@@ -18,20 +18,34 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const cache = new Map();
 const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
-// Z dużego pliku przystanków zostawiamy tylko najnowszą listę i potrzebne pola.
+// Zbiera przystanki ze wszystkich list w pliku; nowsza data nadpisuje starszą.
 function slimStops(data) {
-  const day = Array.isArray(data.stops) ? data
-    : data[Object.keys(data).filter(k => Array.isArray(data[k]?.stops)).sort().pop()];
+  const lists = Array.isArray(data.stops) ? [['stops', data.stops]]
+    : Object.keys(data).filter(k => Array.isArray(data[k]?.stops)).sort().map(k => [k, data[k].stops]);
   const on = v => v === true || Number(v) === 1;
-  const stops = (day?.stops || []).map(s => ({
+  const byId = new Map();
+  for (const [, list] of lists) for (const s of list) byId.set(Number(s.stopId), {
     stopId: Number(s.stopId), name: s.stopName || s.stopDesc || '', code: s.stopCode || s.subName || '',
     lat: Number(s.stopLat), lon: Number(s.stopLon),
     hidden: on(s.virtual) || on(s.nonpassenger) || on(s.depot),
-  }));
-  console.log('przystanki:', stops.length, 'widoczne:', stops.filter(s => !s.hidden && s.lat && s.lon).length,
-    'pola:', Object.keys(day?.stops?.[0] || data).join(','));
-  if (!stops.length) throw new Error('nieznany format listy przystanków');
-  return { stops };
+  });
+  console.log('przystanki, listy:', lists.map(([k, l]) => k + '=' + l.length).join(' '), 'razem:', byId.size);
+  if (!byId.size) throw new Error('nieznany format listy przystanków');
+  return [...byId.values()];
+}
+
+// Główna lista plus lista słupków używanych dziś w Gdańsku (uzupełnia braki).
+async function allStops() {
+  const results = await Promise.allSettled([
+    get(...SOURCES['gda-stops']), get(CKAN + '/d3e96eb6-25ad-4d6c-8651-b1eb39155945/download/stopsingdansk.json', 3600, slimStops)]);
+  const byId = new Map();
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') return console.error('przystanki, źródło', i, r.reason.message);
+    for (const s of JSON.parse(r.value)) byId.set(s.stopId, s);
+  });
+  if (!byId.size) throw new Error('brak listy przystanków');
+  console.log('przystanki po połączeniu:', byId.size);
+  return JSON.stringify({ stops: [...byId.values()] });
 }
 
 async function get(url, ttl, transform) {
@@ -64,7 +78,9 @@ http.createServer(async (req, res) => {
       src = [GDA + 'shapes?date=' + q('date') + '&routeId=' + q('routeId') + '&tripId=' + q('tripId'), 3600];
     if (!src) { res.writeHead(404); return res.end(); }
     try {
-      const body = await get(...src);
+      const body = name === 'gda-stops' ? await allStops() : await get(...src);
+      if (name === 'gda-departures') console.log('odjazdy', u.search, (JSON.parse(body).departures || []).length);
+      if (name === 'gda-stoptimes') console.log('rozkład', u.search, (JSON.parse(body).stopTimes || []).length);
       const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
       if (/gzip/.test(req.headers['accept-encoding'] || '')) {
         head['Content-Encoding'] = 'gzip';

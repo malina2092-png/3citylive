@@ -7,11 +7,10 @@
 4. Otwórz adres https i dodaj do ekranu głównego.
 
 ## Co działa
-- Mapa: Gdańsk (czerwone) i Gdynia (niebieskie).
-- Filtr linii i ulubione.
-- Opóźnienia i dane o pojeździe: Gdańsk.
-- Odjazdy: przybliż mapę i dotknij przystanku z danych ZTM Gdańsk.
-- Bez SKM.
+- Ciemna mapa, pojazdy z linią, brygadą, numerem i kierunkiem.
+- Trasa, przystanki, dane pojazdu i brygada (Gdańsk).
+- Ulubione, komunikaty, rozkłady przystanków.
+- Gdynia: same pozycje pojazdów. Bez SKM.
 
 ## Dane
 ZTM w Gdańsku oraz otwarte dane Gdyni (CC BY), mapa OpenStreetMap.

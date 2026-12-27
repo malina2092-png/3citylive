@@ -1,137 +1,276 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const api = async name => { const r = await fetch('api/' + name); if (!r.ok) throw new Error(r.status); return r.json(); };
+const api = async path => { const r = await fetch('api/' + path); if (!r.ok) throw new Error(r.status); return r.json(); };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const hm = d => new Date(d).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Warsaw' });
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
-let favs = [];
-try { favs = JSON.parse(localStorage.getItem('favs')) || []; } catch {}
-let vehicles = [], fleet = {}, gdyRoutes = {}, open = null;
+let favs = load('favs', []), favStops = load('favStops', []), dark = load('dark', true), city = load('city', 'all');
+let vehicles = [], fleet = {}, gdyRoutes = {}, stops = [], stopById = {};
+let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
 
-const map = L.map('map').setView([54.42, 18.57], 11);
+const map = L.map('map', { zoomControl: false }).setView([54.40, 18.58], 12);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
-const stopLayer = L.layerGroup().addTo(map);
-let stops = [];
+const stopLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
+const theme = () => document.body.classList.toggle('dark', dark);
+theme();
 
+const late = s => s != null && s >= 90;
 function delayText(s) {
-  if (s == null) return '';
+  if (s == null) return 'brak danych o opóźnieniu';
   const m = Math.round(s / 60);
-  if (m > 0) return `<span class="late">opóźnienie ${m} min</span>`;
-  if (m < 0) return `<span class="late">przed czasem ${-m} min</span>`;
-  return '<span class="ok">punktualnie</span>';
+  return m > 0 ? `${m} min opóźnienia` : m < 0 ? `${-m} min przed czasem` : 'punktualnie';
 }
-
-function show(html) { $('content').innerHTML = html; $('panel').hidden = false; }
-$('close').onclick = () => { $('panel').hidden = true; open = null; };
+const lineQuery = () => $('line').value.trim().toUpperCase();
 
 async function loadVehicles() {
   const [gda, gdy] = await Promise.allSettled([api('gda-vehicles'), api('gdy-vehicles')]);
   const next = [], failed = [];
   if (gda.status === 'fulfilled') for (const v of gda.value.vehicles || [])
     next.push({ key: 'gda' + v.vehicleId, city: 'gda', line: v.routeShortName, code: String(v.vehicleCode),
-      lat: v.lat, lon: v.lon, delay: v.delay, headsign: v.headsign, speed: v.speed, time: v.generated });
+      lat: v.lat, lon: v.lon, delay: v.delay, headsign: v.headsign, speed: v.speed, time: v.generated,
+      dir: v.direction, service: v.vehicleService, routeId: v.routeId, tripId: v.tripId, start: v.scheduledTripStartTime });
   else failed.push('Gdańsk');
   if (gdy.status === 'fulfilled') for (const e of gdy.value.entity || []) {
     const v = e.vehicle;
     if (e.is_deleted || !v?.position) continue;
-    const route = v.trip?.route_id;
-    next.push({ key: 'gdy' + v.vehicle?.id, city: 'gdy', line: gdyRoutes[route] || '?', code: v.vehicle?.label,
-      lat: v.position.latitude, lon: v.position.longitude, time: v.timestamp * 1000 });
+    next.push({ key: 'gdy' + v.vehicle?.id, city: 'gdy', line: gdyRoutes[v.trip?.route_id] || '?', code: v.vehicle?.label,
+      lat: v.position.latitude, lon: v.position.longitude, dir: v.position.bearing, time: v.timestamp * 1000 });
   } else failed.push('Gdynia');
   vehicles = next;
+  if (sel) sel = vehicles.find(v => v.key === sel.key) || sel;
   draw();
-  $('status').textContent = `Pojazdy: ${vehicles.length} · ${new Date().toLocaleTimeString('pl-PL')}` +
-    (failed.length ? ` · brak danych: ${failed.join(', ')}` : '');
+  $('status').textContent = `Pojazdy: ${vehicles.length} · ${hm(Date.now())}` + (failed.length ? ` · brak danych: ${failed.join(', ')}` : '');
 }
 
 function draw() {
-  const q = $('line').value.trim().toUpperCase();
-  const seen = new Set();
+  const q = lineQuery(), seen = new Set(), full = map.getZoom() >= 15, view = map.getBounds().pad(0.2);
   for (const v of vehicles) {
-    if (!v.lat || !v.lon || (q && String(v.line).toUpperCase() !== q)) continue;
+    if (!v.lat || !v.lon || !view.contains([v.lat, v.lon])) continue;
+    if ((q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
     seen.add(v.key);
-    const icon = L.divIcon({ className: '', iconSize: [34, 24],
-      html: `<div class="veh ${v.city}" style="width:34px;height:24px">${esc(v.line)}</div>` });
+    const brigade = v.service?.split('-')[1];
+    const html = `<div class="veh ${v.city} ${late(v.delay) ? 'late' : ''} ${sel?.key === v.key ? 'sel' : ''}">
+      ${v.dir != null ? `<u style="transform:rotate(${Number(v.dir)}deg)">↑</u>` : ''}${esc(v.line)}
+      ${full ? `<small>${brigade ? '/' + esc(brigade) : ''} · ${esc(v.code)}${fleet[v.code]?.wheelchairsRamp ? ' ♿' : ''}</small>` : ''}</div>`;
+    const icon = L.divIcon({ className: '', iconSize: [0, 0], html });
     let m = markers.get(v.key);
-    if (!m) { m = L.marker([v.lat, v.lon], { icon }).addTo(map); markers.set(v.key, m); }
-    else { m.setLatLng([v.lat, v.lon]); m.setIcon(icon); }
-    m.off('click').on('click', () => showVehicle(v));
+    if (!m) { m = L.marker([v.lat, v.lon], { icon, zIndexOffset: 500 }).addTo(map); markers.set(v.key, m); m.html = html; }
+    else { m.setLatLng([v.lat, v.lon]); if (m.html !== html) { m.setIcon(icon); m.html = html; } }
+    m.off('click').on('click', () => openVehicle(v));
   }
   for (const [k, m] of markers) if (!seen.has(k)) { m.remove(); markers.delete(k); }
   $('fav').textContent = favs.includes(q) ? '★' : '☆';
-  $('favs').innerHTML = favs.map(f => `<button class="${f === q ? 'on' : ''}" data-l="${esc(f)}">${esc(f)}</button>`).join('');
 }
 
-function showVehicle(v) {
-  open = null;
-  const f = v.city === 'gda' ? fleet[v.code] : null;
-  const yes = x => x ? 'tak' : 'nie';
-  show(`<h2>Linia ${esc(v.line)} ${v.headsign ? '→ ' + esc(v.headsign) : ''}</h2>
-    <p>Pojazd nr <b>${esc(v.code)}</b> ${delayText(v.delay)}<br>
-    ${v.speed != null ? `Prędkość: ${esc(v.speed)} km/h<br>` : ''}
-    Pozycja z ${esc(new Date(v.time).toLocaleTimeString('pl-PL'))}</p>
-    ${f ? `<p><b>${esc(f.brand)} ${esc(f.model)}</b>, rok ${esc(f.productionYear)}<br>
-      Klimatyzacja: ${yes(f.airConditioning)} · USB: ${yes(f.usb)} · Biletomat: ${yes(f.ticketMachine)}</p>
-      ${/^https:/.test(f.photo) ? `<img src="${esc(f.photo)}" alt="Zdjęcie pojazdu">` : ''}`
-      : '<p>Brak danych o modelu pojazdu.</p>'}`);
-}
-
-async function showStop(s) {
-  open = s;
-  const title = `<h2>${esc(s.stopName || s.stopDesc)} ${esc(s.stopCode || s.subName)}</h2>`;
-  if ($('panel').hidden || !$('content').innerHTML.startsWith('<h2>')) show(title + 'Ładowanie…');
-  try {
-    const d = await api('gda-departures?stopId=' + s.stopId);
-    if (open !== s) return;
-    const rows = (d.departures || []).slice(0, 15).map(x => `<tr><td><b>${esc(x.routeShortName)}</b></td>
-      <td>${esc(x.headsign)}<br><small>${x.status === 'REALTIME' ? delayText(x.delayInSeconds) : 'wg rozkładu'}</small></td>
-      <td>${new Date(x.estimatedTime).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</td></tr>`).join('');
-    show(title + (rows ? `<table>${rows}</table>` : '<p>Brak najbliższych odjazdów.</p>'));
-  } catch { if (open === s) show(title + '<p>Nie udało się pobrać odjazdów.</p>'); }
-}
-
-// Przystanki pokazujemy dopiero przy dużym przybliżeniu, tylko w widocznym obszarze.
 function drawStops() {
   stopLayer.clearLayers();
   if (map.getZoom() < 15) return;
-  const b = map.getBounds();
+  const b = map.getBounds(), icon = L.divIcon({ className: '', iconSize: [20, 20], html: '<div class="stop"></div>' });
   for (const s of stops) if (b.contains([s.stopLat, s.stopLon]))
-    L.circleMarker([s.stopLat, s.stopLon], { radius: 8, color: '#0b4f6c', fillColor: '#fff', fillOpacity: 1 })
-      .on('click', () => { $('panel').hidden = true; showStop(s); }).addTo(stopLayer);
+    L.marker([s.stopLat, s.stopLon], { icon }).on('click', () => openStop(s)).addTo(stopLayer);
 }
-map.on('moveend', drawStops);
+map.on('moveend', () => { drawStops(); draw(); });
 
+const stopName = s => s ? `${s.stopName || s.stopDesc || ''} ${s.stopCode || s.subName || ''}` : 'Przystanek';
+
+function closePanel() { sel = selStop = null; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
+$('close').onclick = closePanel;
+
+// ---------- pojazd ----------
+function openVehicle(v) { closePanel(); sel = v; vtab = 'route'; $('panel').hidden = false; $('content').innerHTML = ''; draw(); renderVehicle(true); }
+
+// Godziny w rozkładzie mają datę 1899-12-30 (lub -31 po północy).
+const mins = t => (t.slice(8, 10) === '31' ? 1440 : 0) + Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
+const clock = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+function splitRuns(rows) {
+  const runs = [], last = {};
+  for (const r of [...rows].sort((a, b) => mins(a.departureTime) - mins(b.departureTime) || a.stopSequence - b.stopSequence)) {
+    const k = r.busServiceName + '|' + r.tripId;
+    if (!last[k] || r.stopSequence <= last[k].at(-1).stopSequence) runs.push(last[k] = []);
+    last[k].push(r);
+  }
+  return runs;
+}
+
+function routeHtml(v, runs) {
+  let mine = runs.filter(r => r[0].tripId === v.tripId);
+  const same = mine.filter(r => r[0].busServiceName === v.service);
+  if (same.length) mine = same;
+  if (!mine.length || !v.start) return '<p>Brak trasy w rozkładzie.</p>';
+  const start = mins('1899-12-30T' + hm(v.start));
+  const run = mine.sort((a, b) => Math.abs(mins(a[0].departureTime) % 1440 - start) - Math.abs(mins(b[0].departureTime) % 1440 - start))[0];
+  const d = Math.round((v.delay || 0) / 60);
+  let now = mins('1899-12-30T' + hm(Date.now()));
+  if (mins(run[0].departureTime) - now > 720) now += 1440;
+  return run.filter(r => !r.nonpassenger && !r.virtual).map(r => {
+    const t = mins(r.departureTime);
+    return `<button class="row ${t + d < now ? 'past' : ''}" data-stop="${Number(r.stopId)}">
+      <span>${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
+      <span>${d ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></button>`;
+  }).join('');
+}
+
+function brigadeHtml(v, runs) {
+  const mine = runs.filter(r => r[0].busServiceName === v.service);
+  return mine.map(r => `<div class="row"><span>${clock(mins(r[0].departureTime))} ${esc(stopName(stopById[r[0].stopId]))}<br>
+    <span class="muted">→ ${esc(stopName(stopById[r.at(-1).stopId]))}</span></span><span>${clock(mins(r.at(-1).arrivalTime))}</span></div>`).join('')
+    || '<p>Brak rozkładu brygady.</p>';
+}
+
+function vehicleHtml(v) {
+  const f = v.city === 'gda' ? fleet[v.code] : null;
+  if (!f) return '<p>Brak danych o modelu pojazdu.</p>';
+  const rows = [['Model', `${f.brand} ${f.model}`], ['Rok produkcji', f.productionYear], ['Przewoźnik', f.carrier], ['Długość (m)', f.length],
+    ['Miejsca siedzące', f.seats], ['Miejsca stojące', f.standingPlaces]];
+  for (const [n, k] of [['Klimatyzacja', 'airConditioning'], ['Rampa dla wózków', 'wheelchairsRamp'], ['USB', 'usb'], ['Biletomat', 'ticketMachine'], ['Uchwyty na rowery', 'bikeHolders']])
+    rows.push([n, f[k] ? 'tak' : 'nie']);
+  return rows.map(([a, b]) => `<div class="row"><span class="muted">${a}</span><span>${esc(b)}</span></div>`).join('') +
+    (/^https:/.test(f.photo) ? `<p><img src="${esc(f.photo)}" alt="Zdjęcie pojazdu"></p>` : '');
+}
+
+async function renderVehicle(first) {
+  const v = sel, mine = ++token;
+  const age = Math.max(0, Math.round((Date.now() - new Date(v.time)) / 1000));
+  const head = `<h2><span class="badge">${esc(v.line)}</span>${esc(v.headsign || '')}</h2>
+    <span class="chip ${late(v.delay) ? 'late' : ''}">${delayText(v.delay)}</span>
+    <p class="muted">nr ${esc(v.code)}${v.service ? ' / ' + esc(v.service) : ''}${v.speed != null ? ' · ' + esc(v.speed) + ' km/h' : ''} · pozycja ${age} s temu</p>
+    <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div>`;
+  const put = body => { if (mine === token) $('content').innerHTML = head + body; };
+  if (vtab === 'veh') put(vehicleHtml(v));
+  if (v.city !== 'gda') { if (vtab !== 'veh') put('<p>Trasa i brygada są na razie dostępne tylko dla Gdańska.</p>'); return; }
+  if (first) drawShape(v, mine);
+  if (vtab === 'veh') return;
+  if (first) put('<p>Ładowanie…</p>');
+  try {
+    const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${today()}`);
+    const runs = splitRuns(d.stopTimes || []);
+    put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
+  } catch (e) { console.error(e); put('<p>Nie udało się pobrać rozkładu.</p>'); }
+}
+
+async function drawShape(v, mine) {
+  try {
+    const d = await api(`gda-shape?routeId=${v.routeId}&tripId=${v.tripId}&date=${today()}`);
+    if (sel?.key !== v.key) return;
+    routeLayer.clearLayers();
+    const points = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
+    L.polyline(points, { color: '#3b82f6', weight: 5 }).addTo(routeLayer);
+    map.panTo([v.lat, v.lon], { animate: false });
+    map.panBy([0, map.getSize().y * 0.27], { animate: false });
+  } catch (e) { console.error(e); }
+}
+
+// ---------- przystanek ----------
+function openStop(s) { closePanel(); selStop = s; $('panel').hidden = false; $('content').innerHTML = ''; renderStop(); }
+
+async function renderStop() {
+  const s = selStop, mine = ++token;
+  const head = `<h2>${esc(stopName(s))}</h2><button data-favstop="${Number(s.stopId)}">${favStops.includes(s.stopId) ? '★ W ulubionych' : '☆ Dodaj do ulubionych'}</button>`;
+  if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
+  try {
+    const d = await api('gda-departures?stopId=' + s.stopId);
+    if (mine !== token) return;
+    const rows = (d.departures || []).slice(0, 20).map(x => `<div class="row"><b class="badge">${esc(x.routeShortName)}</b>
+      <span>${esc(x.headsign)}<br><span class="muted">${x.status === 'REALTIME' ? delayText(x.delayInSeconds) : 'wg rozkładu'}</span></span>
+      <b>${hm(x.estimatedTime)}</b></div>`).join('');
+    $('content').innerHTML = head + (rows || '<p>Brak najbliższych odjazdów.</p>');
+  } catch { if (mine === token) $('content').innerHTML = head + '<p>Nie udało się pobrać odjazdów.</p>'; }
+}
+
+$('content').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const { vtab: t, stop, favstop } = b.dataset;
+  if (t) { vtab = t; renderVehicle(false); }
+  if (stop && stopById[stop]) { const s = stopById[stop]; openStop(s); map.setView([s.stopLat, s.stopLon], 16); }
+  if (favstop) {
+    const id = Number(favstop);
+    favStops = favStops.includes(id) ? favStops.filter(x => x !== id) : [...favStops, id];
+    save('favStops', favStops); renderStop();
+  }
+};
+
+// ---------- zakładki ----------
+const stopRow = s => `<button class="row" data-stop="${Number(s.stopId)}"><span>${esc(stopName(s))}</span><span>›</span></button>`;
+const plain = html => new DOMParser().parseFromString(String(html ?? ''), 'text/html').body.textContent.trim();
+let tab = 'map';
+
+const pages = {
+  favs: () => `<h2>Ulubione</h2><h3>Linie</h3>${favs.map(l => `<button class="row" data-line="${esc(l)}"><span><b class="badge">${esc(l)}</b></span><span>›</span></button>`).join('') || '<p class="muted">Otwórz filtr na mapie, wpisz linię i dotknij ☆.</p>'}
+    <h3>Przystanki</h3>${favStops.map(id => stopById[id]).filter(Boolean).map(stopRow).join('') || '<p class="muted">Dotknij przystanku i dodaj go do ulubionych.</p>'}`,
+  times: () => `<h2>Rozkłady (Gdańsk)</h2><input id="q" type="search" placeholder="Nazwa przystanku"><div id="results"><p class="muted">Wpisz co najmniej 2 litery.</p></div>`,
+  msgs: () => '<h2>Komunikaty ZTM Gdańsk</h2><div id="msgs">Ładowanie…</div>',
+  menu: () => `<h2>Menu</h2>
+    <button class="row" data-theme="1"><span>Ciemna mapa</span><span>${dark ? 'tak' : 'nie'}</span></button>
+    <button class="row" data-city="1"><span>Pojazdy na mapie</span><span>${{ all: 'Gdańsk i Gdynia', gda: 'Gdańsk', gdy: 'Gdynia' }[city]}</span></button>
+    <p class="muted">Dane: ZTM w Gdańsku i otwarte dane Gdyni (CC BY). Mapa: OpenStreetMap.</p>`,
+};
+
+async function showTab(t) {
+  tab = t;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  $('page').hidden = t === 'map';
+  if (t === 'map') return map.invalidateSize();
+  $('page').innerHTML = pages[t]();
+  if (t !== 'msgs') return;
+  try {
+    const d = await api('gda-messages');
+    const html = (d.results || []).map(m => typeof m === 'string' ? `<article>${esc(plain(m))}</article>`
+      : `<article><b>${esc(plain(m.title))}</b>\n${m.lineNumbers?.length ? 'Linie: ' + esc(m.lineNumbers.join(', ')) + '\n' : ''}${esc(plain(m.content || m.summary))}</article>`).join('');
+    if (tab === 'msgs') $('msgs').innerHTML = html || 'Brak komunikatów.';
+  } catch { if (tab === 'msgs') $('msgs').textContent = 'Nie udało się pobrać komunikatów.'; }
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
+$('page').oninput = e => {
+  if (e.target.id !== 'q') return;
+  const q = e.target.value.trim().toLowerCase();
+  $('results').innerHTML = q.length < 2 ? '' : stops.filter(s => stopName(s).toLowerCase().includes(q)).slice(0, 40).map(stopRow).join('') || '<p>Nic nie znaleziono.</p>';
+};
+$('page').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.stop && stopById[d.stop]) { const s = stopById[d.stop]; showTab('map'); map.setView([s.stopLat, s.stopLon], 16); openStop(s); }
+  if (d.line) { closePanel(); showTab('map'); $('search').hidden = false; $('line').value = d.line; map.setZoom(11); draw(); }
+  if (d.theme) { dark = !dark; save('dark', dark); theme(); showTab('menu'); }
+  if (d.city) { city = { all: 'gda', gda: 'gdy', gdy: 'all' }[city]; save('city', city); draw(); showTab('menu'); }
+};
+
+$('filter').onclick = () => { $('search').hidden = !$('search').hidden; if ($('search').hidden) { $('line').value = ''; draw(); } };
 $('line').oninput = draw;
 $('fav').onclick = () => {
-  const q = $('line').value.trim().toUpperCase();
-  if (!q) return;
+  const q = lineQuery(); if (!q) return;
   favs = favs.includes(q) ? favs.filter(f => f !== q) : [...favs, q];
-  try { localStorage.setItem('favs', JSON.stringify(favs)); } catch {}
-  draw();
+  save('favs', favs); draw();
 };
-$('favs').onclick = e => {
-  const l = e.target.dataset.l;
-  if (!l) return;
-  $('line').value = $('line').value.toUpperCase() === l ? '' : l;
-  draw();
-};
+$('zin').onclick = () => map.zoomIn();
+$('zout').onclick = () => map.zoomOut();
 let meDot;
 $('me').onclick = () => map.locate({ setView: true, maxZoom: 16 });
-map.on('locationfound', e => { meDot?.remove(); meDot = L.circleMarker(e.latlng, { radius: 7, color: '#fff', fillColor: '#06f', fillOpacity: 1 }).addTo(map); });
+map.on('locationfound', e => { meDot?.remove(); meDot = L.circleMarker(e.latlng, { radius: 8, color: '#fff', fillColor: '#3b82f6', fillOpacity: 1 }).addTo(map); });
 map.on('locationerror', () => { $('status').textContent = 'Nie udało się ustalić lokalizacji'; });
 
 async function init() {
   api('gda-stops').then(d => {
     const day = d.stops ? d : d[Object.keys(d).filter(k => d[k].stops).sort().pop()];
+    stopById = Object.fromEntries(day.stops.map(s => [s.stopId, s]));
     stops = day.stops.filter(s => !s.virtual && !s.nonpassenger && !s.depot);
     drawStops();
-  }).catch(() => {});
-  api('gda-fleet').then(d => { fleet = Object.fromEntries(d.results.map(v => [String(v.vehicleCode), v])); }).catch(() => {});
+    if (tab === 'favs') showTab('favs');
+  }).catch(console.error);
+  api('gda-fleet').then(d => { fleet = Object.fromEntries(d.results.map(v => [String(v.vehicleCode), v])); draw(); }).catch(console.error);
   try {
     const d = await api('gdy-routes');
     for (const r of Array.isArray(d) ? d : d.routes || []) gdyRoutes[r.routeId ?? r.route_id] = r.routeShortName ?? r.route_short_name;
   } catch {}
   const tick = async () => {
-    if (!document.hidden) { await loadVehicles().catch(console.error); if (open) showStop(open); }
+    if (!document.hidden) {
+      await loadVehicles().catch(console.error);
+      if (sel && vtab !== 'veh') renderVehicle(false);
+      if (selStop) renderStop();
+    }
     setTimeout(tick, 15000);
   };
   tick();

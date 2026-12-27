@@ -2,6 +2,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 const CKAN = 'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource';
 const SOURCES = {
@@ -9,6 +10,7 @@ const SOURCES = {
   'gda-stops':    [CKAN + '/4c4025f0-01bf-41f7-a39f-d156d201b82b/download/stops.json', 3600],
   'gda-fleet':    ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/baza-pojazdow.json?v=2', 86400],
   'gdy-vehicles': ['https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions', 15],
+  'gda-messages': ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/bsk.json?v=2', 60],
   'gdy-routes':   ['https://api.zdiz.gdynia.pl/pt/routes', 86400],
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -23,7 +25,7 @@ async function get(url, ttl) {
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const body = await res.text();
   JSON.parse(body); // nie buforuj stron błędów
-  if (cache.size > 2000) cache.clear();
+  if (cache.size > 150) cache.clear();
   cache.set(url, { time: Date.now(), body });
   return body;
 }
@@ -33,13 +35,26 @@ http.createServer(async (req, res) => {
   if (u.pathname.startsWith('/api/')) {
     const name = u.pathname.slice(5);
     let src = SOURCES[name];
-    const stop = u.searchParams.get('stopId');
-    if (name === 'gda-departures' && /^\d{1,7}$/.test(stop || ''))
-      src = ['https://ckan2.multimediagdansk.pl/departures?stopId=' + stop, 15];
+    const q = k => u.searchParams.get(k) || '';
+    const id = k => /^\d{1,7}$/.test(q(k));
+    const date = /^\d{4}-\d\d-\d\d$/.test(q('date'));
+    const GDA = 'https://ckan2.multimediagdansk.pl/';
+    if (name === 'gda-departures' && id('stopId'))
+      src = [GDA + 'departures?stopId=' + q('stopId'), 15];
+    if (name === 'gda-stoptimes' && id('routeId') && date)
+      src = [GDA + 'stopTimes?date=' + q('date') + '&routeId=' + q('routeId'), 3600];
+    if (name === 'gda-shape' && id('routeId') && id('tripId') && date)
+      src = [GDA + 'shapes?date=' + q('date') + '&routeId=' + q('routeId') + '&tripId=' + q('tripId'), 3600];
     if (!src) { res.writeHead(404); return res.end(); }
     try {
       const body = await get(...src);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+      if (/gzip/.test(req.headers['accept-encoding'] || '')) {
+        head['Content-Encoding'] = 'gzip';
+        res.writeHead(200, head);
+        return res.end(zlib.gzipSync(body));
+      }
+      res.writeHead(200, head);
       res.end(body);
     } catch (e) {
       console.error(name, e.message);

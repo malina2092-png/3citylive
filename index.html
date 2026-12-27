@@ -15,13 +15,18 @@
   <div id="map"></div>
   <div id="status">Ładowanie…</div>
   <div id="tools">
-    <button id="filter" aria-label="Filtruj linie">⛃</button>
-    <button id="me" aria-label="Moja lokalizacja">➤</button>
-    <button id="zin" aria-label="Przybliż">+</button>
-    <button id="zout" aria-label="Oddal">−</button>
+    <div><button id="filter" aria-label="Filtruj linie"><svg viewBox="0 0 24 24"><path d="M3 4h18l-7 8v7l-4 2v-9z"/></svg></button>
+    <button id="layers" aria-label="Przystanki"><svg viewBox="0 0 24 24"><path d="M12 3l10 6-10 6L2 9zm-8 10l8 5 8-5 2 1-10 7-10-7z"/></svg></button>
+    <button id="favbtn" aria-label="Ulubione">★</button></div>
+    <div><button id="me" aria-label="Moja lokalizacja">➤</button></div>
+    <div><button id="zin" aria-label="Przybliż">+</button><button id="zout" aria-label="Oddal">−</button></div>
   </div>
   <div id="search" hidden><input id="line" type="search" placeholder="Linia, np. 2"><button id="fav" aria-label="Ulubiona linia">☆</button></div>
-  <section id="panel" hidden><button id="close" aria-label="Zamknij">✕</button><div id="content"></div></section>
+  <section id="panel" hidden>
+    <div id="bar"><div id="actions"><button id="pfav" aria-label="Ulubiona linia">☆</button><button id="share" aria-label="Udostępnij">⇪</button><button id="expand" aria-label="Powiększ">⤢</button></div><button id="close" aria-label="Zamknij">✕</button></div>
+    <button id="handle" aria-label="Zwiń lub rozwiń"></button>
+    <div id="content"></div>
+  </section>
   <section id="page" hidden></section>
 </main>
 <nav>

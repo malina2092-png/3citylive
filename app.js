@@ -10,6 +10,14 @@ let favs = load('favs', []), favStops = load('favStops', []), dark = load('dark'
 let vehicles = [], fleet = {}, gdyRoutes = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
+let showStops = load('showStops', true);
+const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const icons = {
+  bus: svg('<path d="M5 4h14a1 1 0 011 1v12H4V5a1 1 0 011-1zm1 3v5h12V7zM6 18h3v2H6zm9 0h3v2h-3z"/>'),
+  tram: svg('<path d="M8 2h8v2h-3v1h3a3 3 0 013 3v8a3 3 0 01-3 3l2 3h-2l-2-3h-4l-2 3H6l2-3a3 3 0 01-3-3V8a3 3 0 013-3h3V4H8zm-1 7v4h10V9z"/>'),
+  timetable: svg('<path d="M5 4h14v17H5zm2 5v2h10V9zm0 4v2h10v-2zm0 4v2h6v-2z"/>'),
+};
+const kind = v => /tram/i.test(fleet[v.code]?.transportationType || '') ? 'tram' : 'bus';
 
 const map = L.map('map', { zoomControl: false }).setView([54.40, 18.58], 12);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
@@ -53,8 +61,9 @@ function draw() {
     seen.add(v.key);
     const brigade = v.service?.split('-')[1];
     const html = `<div class="veh ${v.city} ${late(v.delay) ? 'late' : ''} ${sel?.key === v.key ? 'sel' : ''}">
-      ${v.dir != null ? `<u style="transform:rotate(${Number(v.dir)}deg)">↑</u>` : ''}${esc(v.line)}
-      ${full ? `<small>${brigade ? '/' + esc(brigade) : ''} · ${esc(v.code)}${fleet[v.code]?.wheelchairsRamp ? ' ♿' : ''}</small>` : ''}</div>`;
+      ${v.dir != null ? `<u style="transform:rotate(${Number(v.dir)}deg)">↑</u>` : ''}${icons[kind(v)]}<b>${esc(v.line)}</b>
+      ${full ? `<small>${brigade ? '/' + esc(brigade) : ''}/${esc(v.code)}</small>` : ''}
+      ${full && fleet[v.code]?.wheelchairsRamp ? '<em>♿</em>' : ''}</div>`;
     const icon = L.divIcon({ className: '', iconSize: [0, 0], html });
     let m = markers.get(v.key);
     if (!m) { m = L.marker([v.lat, v.lon], { icon, zIndexOffset: 500 }).addTo(map); markers.set(v.key, m); m.html = html; }
@@ -67,20 +76,39 @@ function draw() {
 
 function drawStops() {
   stopLayer.clearLayers();
-  if (map.getZoom() < 15) return;
-  const b = map.getBounds(), icon = L.divIcon({ className: '', iconSize: [20, 20], html: '<div class="stop"></div>' });
-  for (const s of stops) if (b.contains([s.stopLat, s.stopLon]))
-    L.marker([s.stopLat, s.stopLon], { icon }).on('click', () => openStop(s)).addTo(stopLayer);
+  if (map.getZoom() < 14 || !showStops) return;
+  const b = map.getBounds(), icon = L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="stop">${icons.timetable}</div>` });
+  for (const s of stops) if (b.contains([s.lat, s.lon]))
+    L.marker([s.lat, s.lon], { icon }).on('click', () => openStop(s)).addTo(stopLayer);
 }
 map.on('moveend', () => { drawStops(); draw(); });
 
-const stopName = s => s ? `${s.stopName || s.stopDesc || ''} ${s.stopCode || s.subName || ''}` : 'Przystanek';
+const stopName = s => s ? `${s.name} ${s.code}` : 'Przystanek';
 
-function closePanel() { sel = selStop = null; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
+function closePanel() { $('panel').classList.remove('big', 'small'); sel = selStop = null; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
 $('close').onclick = closePanel;
+const syncStar = () => { $('pfav').textContent = favs.includes(String(sel?.line).toUpperCase()) ? '★' : '☆'; };
+$('pfav').onclick = () => {
+  const q = String(sel.line).toUpperCase();
+  favs = favs.includes(q) ? favs.filter(f => f !== q) : [...favs, q];
+  save('favs', favs); syncStar();
+};
+$('share').onclick = async () => {
+  const text = `Linia ${sel.line} → ${sel.headsign || ''}, pojazd ${sel.code}, ${delayText(sel.delay)}`;
+  try {
+    if (navigator.share) await navigator.share({ text, url: location.origin });
+    else { await navigator.clipboard.writeText(text); $('status').textContent = 'Skopiowano'; }
+  } catch {}
+};
+// Trzy wysokości panelu: zwykła, duża i zwinięta.
+$('expand').onclick = () => { $('panel').classList.remove('small'); $('panel').classList.toggle('big'); };
+$('handle').onclick = () => {
+  const c = $('panel').classList;
+  if (c.contains('big')) c.remove('big'); else c.toggle('small');
+};
 
 // ---------- pojazd ----------
-function openVehicle(v) { closePanel(); sel = v; vtab = 'route'; $('panel').hidden = false; $('content').innerHTML = ''; draw(); renderVehicle(true); }
+function openVehicle(v) { closePanel(); sel = v; vtab = 'route'; $('panel').hidden = false; $('actions').hidden = false; syncStar(); $('content').innerHTML = ''; draw(); renderVehicle(true); }
 
 // Godziny w rozkładzie mają datę 1899-12-30 (lub -31 po północy).
 const mins = t => (t.slice(8, 10) === '31' ? 1440 : 0) + Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
@@ -106,12 +134,13 @@ function routeHtml(v, runs) {
   const d = Math.round((v.delay || 0) / 60);
   let now = mins('1899-12-30T' + hm(Date.now()));
   if (mins(run[0].departureTime) - now > 720) now += 1440;
-  return run.filter(r => !r.nonpassenger && !r.virtual).map(r => {
-    const t = mins(r.departureTime);
-    return `<button class="row ${t + d < now ? 'past' : ''}" data-stop="${Number(r.stopId)}">
-      <span>${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
-      <span>${d ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></button>`;
-  }).join('');
+  return '<div class="line">' + run.filter(r => !r.nonpassenger && !r.virtual).map(r => {
+    const t = mins(r.departureTime), left = t + d - now;
+    return `<button class="row ${left < 0 ? 'past' : ''}" data-stop="${Number(r.stopId)}">
+      <i></i><span>${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
+      <span class="when">${left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
+      <span>${d ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
+  }).join('') + '</div>';
 }
 
 function brigadeHtml(v, runs) {
@@ -135,10 +164,11 @@ function vehicleHtml(v) {
 async function renderVehicle(first) {
   const v = sel, mine = ++token;
   const age = Math.max(0, Math.round((Date.now() - new Date(v.time)) / 1000));
-  const head = `<h2><span class="badge">${esc(v.line)}</span>${esc(v.headsign || '')}</h2>
-    <span class="chip ${late(v.delay) ? 'late' : ''}">${delayText(v.delay)}</span>
-    <p class="muted">nr ${esc(v.code)}${v.service ? ' / ' + esc(v.service) : ''}${v.speed != null ? ' · ' + esc(v.speed) + ' km/h' : ''} · pozycja ${age} s temu</p>
-    <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div>`;
+  const head = `<div class="top"><div class="title"><span class="badge">${icons[kind(v)]} ${esc(v.line)}</span><span>${esc(v.headsign || '')}</span></div>
+    <span class="muted">◉ ${age}s temu</span></div>
+    <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
+    <span class="muted">nr ${esc(v.code)}${v.service ? '/' + esc(v.service) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
+    <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Rozkład brygadowy']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div>`;
   const put = body => { if (mine === token) $('content').innerHTML = head + body; };
   if (vtab === 'veh') put(vehicleHtml(v));
   if (v.city !== 'gda') { if (vtab !== 'veh') put('<p>Trasa i brygada są na razie dostępne tylko dla Gdańska.</p>'); return; }
@@ -165,7 +195,7 @@ async function drawShape(v, mine) {
 }
 
 // ---------- przystanek ----------
-function openStop(s) { closePanel(); selStop = s; $('panel').hidden = false; $('content').innerHTML = ''; renderStop(); }
+function openStop(s) { closePanel(); selStop = s; $('panel').hidden = false; $('actions').hidden = true; $('content').innerHTML = ''; renderStop(); }
 
 async function renderStop() {
   const s = selStop, mine = ++token;
@@ -185,7 +215,7 @@ $('content').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const { vtab: t, stop, favstop } = b.dataset;
   if (t) { vtab = t; renderVehicle(false); }
-  if (stop && stopById[stop]) { const s = stopById[stop]; openStop(s); map.setView([s.stopLat, s.stopLon], 16); }
+  if (stop && stopById[stop]) { const s = stopById[stop]; openStop(s); map.setView([s.lat, s.lon], 16); }
   if (favstop) {
     const id = Number(favstop);
     favStops = favStops.includes(id) ? favStops.filter(x => x !== id) : [...favStops, id];
@@ -232,7 +262,7 @@ $('page').oninput = e => {
 $('page').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.stop && stopById[d.stop]) { const s = stopById[d.stop]; showTab('map'); map.setView([s.stopLat, s.stopLon], 16); openStop(s); }
+  if (d.stop && stopById[d.stop]) { const s = stopById[d.stop]; showTab('map'); map.setView([s.lat, s.lon], 16); openStop(s); }
   if (d.line) { closePanel(); showTab('map'); $('search').hidden = false; $('line').value = d.line; map.setZoom(11); draw(); }
   if (d.theme) { dark = !dark; save('dark', dark); theme(); showTab('menu'); }
   if (d.city) { city = { all: 'gda', gda: 'gdy', gdy: 'all' }[city]; save('city', city); draw(); showTab('menu'); }
@@ -245,6 +275,11 @@ $('fav').onclick = () => {
   favs = favs.includes(q) ? favs.filter(f => f !== q) : [...favs, q];
   save('favs', favs); draw();
 };
+$('layers').onclick = () => {
+  showStops = !showStops; save('showStops', showStops); drawStops();
+  $('status').textContent = showStops ? 'Przystanki włączone (widać je po przybliżeniu)' : 'Przystanki ukryte';
+};
+$('favbtn').onclick = () => showTab('favs');
 $('zin').onclick = () => map.zoomIn();
 $('zout').onclick = () => map.zoomOut();
 let meDot;
@@ -252,14 +287,22 @@ $('me').onclick = () => map.locate({ setView: true, maxZoom: 16 });
 map.on('locationfound', e => { meDot?.remove(); meDot = L.circleMarker(e.latlng, { radius: 8, color: '#fff', fillColor: '#3b82f6', fillOpacity: 1 }).addTo(map); });
 map.on('locationerror', () => { $('status').textContent = 'Nie udało się ustalić lokalizacji'; });
 
-async function init() {
-  api('gda-stops').then(d => {
-    const day = d.stops ? d : d[Object.keys(d).filter(k => d[k].stops).sort().pop()];
-    stopById = Object.fromEntries(day.stops.map(s => [s.stopId, s]));
-    stops = day.stops.filter(s => !s.virtual && !s.nonpassenger && !s.depot);
+async function loadStops() {
+  try {
+    const d = await api('gda-stops');
+    stopById = Object.fromEntries(d.stops.map(x => [x.stopId, x]));
+    stops = d.stops.filter(x => !x.hidden && x.lat && x.lon);
     drawStops();
     if (tab === 'favs') showTab('favs');
-  }).catch(console.error);
+  } catch (e) {
+    console.error(e);
+    $('status').textContent = 'Nie udało się pobrać przystanków, ponawiam…';
+    setTimeout(loadStops, 10000);
+  }
+}
+
+async function init() {
+  loadStops();
   api('gda-fleet').then(d => { fleet = Object.fromEntries(d.results.map(v => [String(v.vehicleCode), v])); draw(); }).catch(console.error);
   try {
     const d = await api('gdy-routes');

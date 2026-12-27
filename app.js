@@ -11,6 +11,7 @@ let vehicles = [], fleet = {}, gdyRoutes = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
 let showStops = load('showStops', true);
+let ahead = [];  // przystanki przed wybranym pojazdem
 const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const icons = {
   bus: svg('<path d="M5 4h14a1 1 0 011 1v12H4V5a1 1 0 011-1zm1 3v5h12V7zM6 18h3v2H6zm9 0h3v2h-3z"/>'),
@@ -76,17 +77,18 @@ function draw() {
 
 function drawStops() {
   stopLayer.clearLayers();
-  if (map.getZoom() < 14 || !showStops) return;
+  if (!sel && (map.getZoom() < 14 || !showStops)) return;
   const b = map.getBounds(), icon = L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="stop">${icons.timetable}</div>` });
-  for (const s of stops) if (b.contains([s.lat, s.lon]))
+  const list = sel ? ahead.map(id => stopById[id]).filter(Boolean) : stops;
+  for (const s of list) if (b.contains([s.lat, s.lon]))
     L.marker([s.lat, s.lon], { icon }).on('click', () => openStop(s)).addTo(stopLayer);
 }
 map.on('moveend', () => { drawStops(); draw(); });
 
 const stopName = s => s ? `${s.name} ${s.code}` : 'Przystanek';
 
-function closePanel() { $('panel').classList.remove('big', 'small'); sel = selStop = null; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
-$('close').onclick = closePanel;
+function closePanel() { $('panel').classList.remove('big', 'small'); sel = selStop = null; ahead = []; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
+$('close').onclick = () => { closePanel(); drawStops(); };
 const syncStar = () => { $('pfav').textContent = favs.includes(String(sel?.line).toUpperCase()) ? '★' : '☆'; };
 $('pfav').onclick = () => {
   const q = String(sel.line).toUpperCase();
@@ -108,7 +110,7 @@ $('handle').onclick = () => {
 };
 
 // ---------- pojazd ----------
-function openVehicle(v) { closePanel(); sel = v; vtab = 'route'; $('panel').hidden = false; $('actions').hidden = false; syncStar(); $('content').innerHTML = ''; draw(); renderVehicle(true); }
+function openVehicle(v) { closePanel(); sel = v; vtab = 'route'; $('panel').hidden = false; $('actions').hidden = false; syncStar(); drawStops(); $('content').innerHTML = ''; draw(); renderVehicle(true); }
 
 // Godziny w rozkładzie mają datę 1899-12-30 (lub -31 po północy).
 const mins = t => (t.slice(8, 10) === '31' ? 1440 : 0) + Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
@@ -134,9 +136,13 @@ function routeHtml(v, runs) {
   const d = Math.round((v.delay || 0) / 60);
   let now = mins('1899-12-30T' + hm(Date.now()));
   if (mins(run[0].departureTime) - now > 720) now += 1440;
-  return '<div class="line">' + run.filter(r => !r.nonpassenger && !r.virtual).map(r => {
+  const next = run.filter(r => !r.nonpassenger && !r.virtual && mins(r.departureTime) + d >= now);
+  ahead = next.map(r => r.stopId);
+  drawStops();
+  if (!next.length) return '<p>Brak kolejnych przystanków na tym kursie.</p>';
+  return '<div class="line">' + next.map(r => {
     const t = mins(r.departureTime), left = t + d - now;
-    return `<button class="row ${left < 0 ? 'past' : ''}" data-stop="${Number(r.stopId)}">
+    return `<button class="row" data-stop="${Number(r.stopId)}">
       <i></i><span>${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
       <span class="when">${left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
       <span>${d ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;

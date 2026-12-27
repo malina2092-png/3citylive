@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Trójmiasto Live</title>
+<meta name="theme-color" content="#0b4f6c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <input id="line" type="search" placeholder="Linia, np. 8" aria-label="Filtruj po linii">
+  <button id="fav" title="Dodaj linię do ulubionych">☆</button>
+  <button id="me" title="Moja lokalizacja">◎</button>
+</header>
+<nav id="favs"></nav>
+<div id="status">Ładowanie…</div>
+<div id="map"></div>
+<section id="panel" hidden><button id="close" aria-label="Zamknij">✕</button><div id="content"></div></section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

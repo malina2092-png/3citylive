@@ -77,7 +77,7 @@ function draw() {
 
 function drawStops() {
   stopLayer.clearLayers();
-  if (!sel && (map.getZoom() < 14 || !showStops)) return;
+  if (course || (!sel && (map.getZoom() < 14 || !showStops))) return;
   const b = map.getBounds(), icon = L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="stop">${icons.timetable}</div>` });
   const list = sel ? ahead.map(id => stopById[id]).filter(Boolean) : stops;
   for (const s of list) if (b.contains([s.lat, s.lon]))
@@ -87,17 +87,17 @@ map.on('moveend', () => { drawStops(); draw(); });
 
 const stopName = s => s ? `${s.name} ${s.code}` : 'Przystanek';
 
-function closePanel() { map.closePopup(); $('panel').classList.remove('big', 'small'); sel = selStop = null; ahead = []; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
+function closePanel() { course = null; map.closePopup(); $('panel').classList.remove('big', 'small'); sel = selStop = null; ahead = []; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
 $('close').onclick = () => { closePanel(); drawStops(); };
-const syncStar = () => { $('pfav').textContent = favs.includes(String(sel?.line).toUpperCase()) ? '★' : '☆'; };
+const syncStar = () => { $('pfav').textContent = favs.includes(String((course || sel)?.line).toUpperCase()) ? '★' : '☆'; };
 $('pfav').onclick = () => {
   if (selStop) return toggleFavStop(selStop.stopId);
-  const q = String(sel.line).toUpperCase();
+  const q = String((course || sel).line).toUpperCase();
   favs = favs.includes(q) ? favs.filter(f => f !== q) : [...favs, q];
   save('favs', favs); syncStar();
 };
 $('share').onclick = async () => {
-  const text = selStop ? `Przystanek ${stopName(selStop)}` : `Linia ${sel.line} → ${sel.headsign || ''}, pojazd ${sel.code}, ${delayText(sel.delay)}`;
+  const text = course ? `Linia ${course.line} → ${course.to}, kurs ${course.time}` : selStop ? `Przystanek ${stopName(selStop)}` : `Linia ${sel.line} → ${sel.headsign || ''}, pojazd ${sel.code}, ${delayText(sel.delay)}`;
   try {
     if (navigator.share) await navigator.share({ text, url: location.origin });
     else { await navigator.clipboard.writeText(text); $('status').textContent = 'Skopiowano'; }
@@ -110,8 +110,50 @@ $('handle').onclick = () => {
   if (c.contains('big')) c.remove('big'); else c.toggle('small');
 };
 
+// ---------- pojedynczy kurs ----------
+let course = null;
+const served = rows => rows.filter(r => !r.nonpassenger && !r.virtual);
+const latLngs = d => d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
+
+// c = { run, from, line, type, routeId, date, brigade, back }
+async function openCourse(c) {
+  closePanel();
+  const rows = served(c.run).filter(r => r.stopSequence >= (c.from ?? 0));
+  if (!rows.length) return;
+  const last = stopById[rows.at(-1).stopId];
+  course = { ...c, rows, to: stopName(last), time: clock(mins(rows[0].departureTime)) };
+  const mine = course;
+  $('panel').hidden = false; $('actions').hidden = false; syncStar(); drawStops(); draw();
+  $('content').innerHTML = `<div class="top"><div class="title"><span class="badge">${c.type === 'TRAM' ? icons.tram : icons.bus} ${esc(c.line)}</span><span>${esc(last?.name || '')}</span></div></div>
+    <div class="top"><button class="ghost" data-back="1">‹ Wróć</button><span class="muted">${esc(c.date)}${c.brigade ? ' · brygada ' + esc(c.brigade) : ''}</span></div>
+    <div class="course">${rows.map((r, i) => `<button class="row" data-stop="${Number(r.stopId)}" data-time="${clock(mins(r.departureTime))}">
+      <i>${i + 1}</i><span>${r.onDemand ? '✋ ' : ''}${esc(stopName(stopById[r.stopId]))}</span><span class="chip">${clock(mins(r.departureTime))}</span></button>`).join('')}</div>`;
+  $('content').scrollTop = 0;
+  const points = rows.map(r => stopById[r.stopId]);
+  const marks = points.map((s, i) => s && L.marker([s.lat, s.lon], { zIndexOffset: 300,
+    icon: L.divIcon({ className: '', iconSize: [26, 26], html: `<div class="num">${i + 1}</div>` }) })
+    .on('click', () => focusStop(s, clock(mins(rows[i].departureTime)))));
+  const fit = list => { if (list.length) map.fitBounds(list, { paddingTopLeft: [30, 30], paddingBottomRight: [30, map.getSize().y * 0.6], animate: false }); };
+  fit(points.filter(Boolean).map(s => [s.lat, s.lon]));
+  let line = points.filter(Boolean).map(s => [s.lat, s.lon]);
+  try {
+    const full = latLngs(await api(`gda-shape?routeId=${c.routeId}&tripId=${c.run[0].tripId}&date=${c.date}`));
+    const s = points[0];
+    line = full;
+    // trasa zaczyna się od pierwszego pokazanego przystanku
+    if (s && full.length && rows[0] !== served(c.run)[0]) {
+      const d = p => Math.hypot(p[0] - s.lat, (p[1] - s.lon) * 0.58);
+      line = full.slice(full.reduce((best, p, i) => d(p) < d(full[best]) ? i : best, 0));
+    }
+  } catch (e) { console.error(e); }
+  if (course !== mine) return;
+  routeLayer.clearLayers();
+  L.polyline(line, { color: '#ffb454', weight: 5 }).addTo(routeLayer);
+  marks.forEach(m => m && m.addTo(routeLayer));
+}
+
 // ---------- pojazd ----------
-function openVehicle(v) { closePanel(); sel = v; vtab = 'route'; $('panel').hidden = false; $('actions').hidden = false; syncStar(); drawStops(); $('content').innerHTML = ''; draw(); renderVehicle(true); }
+function openVehicle(v, start = 'route') { closePanel(); sel = v; vtab = start; openRuns.clear(); $('panel').hidden = false; $('actions').hidden = false; syncStar(); drawStops(); $('content').innerHTML = ''; draw(); renderVehicle(true); }
 
 // Godziny w rozkładzie mają datę 1899-12-30 (lub -31 po północy).
 const mins = t => (t.slice(8, 10) === '31' ? 1440 : 0) + Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
@@ -186,11 +228,47 @@ function focusStop(s, time) {
   focusPopup = L.popup({ autoPan: false, offset: [0, -10] }).setLatLng([s.lat, s.lon]).setContent(box).openOn(map);
 }
 
+const openRuns = new Set(), lengths = {};
+let brigade = [];
+const duration = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+const runKey = run => `${run[0].tripId}|${run[0].departureTime}`;
+
 function brigadeHtml(v, runs) {
-  const mine = runs.filter(r => r[0].busServiceName === v.service);
-  return mine.map(r => `<div class="row"><span>${clock(mins(r[0].departureTime))} ${esc(stopName(stopById[r[0].stopId]))}<br>
-    <span class="muted">→ ${esc(stopName(stopById[r.at(-1).stopId]))}</span></span><span>${clock(mins(r.at(-1).arrivalTime))}</span></div>`).join('')
-    || '<p>Brak rozkładu brygady.</p>';
+  brigade = runs.filter(r => r[0].busServiceName === v.service).map(served).filter(r => r.length > 1)
+    .sort((x, y) => mins(x[0].departureTime) - mins(y[0].departureTime));
+  if (!brigade.length) return '<p>Brak rozkładu brygady.</p>';
+  let now = mins('1899-12-30T' + hm(Date.now()));
+  if (mins(brigade[0][0].departureTime) - now > 720) now += 1440;
+  let next = brigade.findIndex(r => mins(r.at(-1).arrivalTime) >= now);
+  if (next < 0) next = brigade.length - 1;
+  const point = (time, r, extra = '') => `<div class="end"><time>${clock(time)}</time><i></i><div><b>${esc(stopName(stopById[r.stopId]))}</b>${extra}</div></div>`;
+  return '<button class="primary" data-jump="1">Przenieś do najbliższego kursu ↓</button>' + brigade.map((run, i) => {
+    const start = mins(run[0].departureTime), end = mins(run.at(-1).arrivalTime), key = runKey(run), open = openRuns.has(key);
+    const rest = i ? start - mins(brigade[i - 1].at(-1).arrivalTime) : 0;
+    const km = lengths[`${v.routeId}|${run[0].tripId}`];
+    const stopsList = open ? `<ul>${run.slice(1, -1).map(r => `<li><span>${clock(mins(r.departureTime))}</span> ${esc(stopName(stopById[r.stopId]))}</li>`).join('')}</ul>` : '';
+    return (rest > 0 ? `<div class="pause"><time>${duration(rest)}</time><span>Przerwa</span></div>` : '') +
+      `<div class="trip ${end < now ? 'past' : ''} ${i === next ? 'next' : ''}">` +
+      point(start, run[0], `<small>Czas przejazdu: ${duration(end - start)}<br>Dystans: <span data-km="${Number(run[0].tripId)}">${km ? km.toFixed(2) + ' km' : '…'}</span></small>
+        <button class="ghost" data-course="${i}">🗺 Kurs na mapie</button> <button class="ghost" data-more="${i}">${open ? 'Zwiń ▴' : 'Rozwiń ▾'}</button>${stopsList}`) +
+      point(end, run.at(-1)) + '</div>';
+  }).join('');
+}
+
+// Długości tras liczone z ich przebiegu; dopisywane, gdy dane dotrą.
+async function fillLengths(v) {
+  const date = v.date || today();
+  for (const id of new Set(brigade.map(r => r[0].tripId))) {
+    const key = `${v.routeId}|${id}`;
+    try {
+      if (!lengths[key]) {
+        const pts = latLngs(await api(`gda-shape?routeId=${v.routeId}&tripId=${id}&date=${date}`));
+        lengths[key] = pts.slice(1).reduce((sum, p, i) => sum + map.distance(pts[i], p), 0) / 1000;
+      }
+    } catch (e) { console.error(e); continue; }
+    if (sel?.key !== v.key || vtab !== 'brig') return;
+    for (const el of $('content').querySelectorAll(`[data-km="${Number(id)}"]`)) el.textContent = lengths[key].toFixed(2) + ' km';
+  }
 }
 
 function vehicleHtml(v) {
@@ -222,6 +300,7 @@ async function renderVehicle(first) {
     const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${v.date || today()}`);
     const runs = splitRuns(d.stopTimes || []);
     put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
+    if (vtab === 'brig' && mine === token) fillLengths(v);
   } catch (e) { console.error(e); put('<p>Nie udało się pobrać rozkładu.</p>'); }
 }
 
@@ -239,8 +318,16 @@ async function drawShape(v, mine) {
 
 $('content').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  const { vtab: t, stop, time } = b.dataset;
+  const { vtab: t, stop, time, more, jump, back } = b.dataset;
   if (t) { vtab = t; renderVehicle(false); }
+  if (back && course) { const go = course.back; closePanel(); drawStops(); go?.(); }
+  if (jump) $('content').querySelector('.trip.next')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (more !== undefined && sel) { const k = runKey(brigade[more]); openRuns.has(k) ? openRuns.delete(k) : openRuns.add(k); renderVehicle(false); }
+  if (b.dataset.course !== undefined && sel) {
+    const v = sel;
+    openCourse({ run: brigade[b.dataset.course], line: v.line, type: kind(v) === 'tram' ? 'TRAM' : 'BUS', routeId: v.routeId,
+      date: v.date || today(), brigade: v.service, back: () => openVehicle(vehicles.find(x => x.key === v.key) || v, 'brig') });
+  }
   if (stop && stopById[stop]) focusStop(stopById[stop], time);
 };
 

@@ -103,3 +103,29 @@ nav button{border-radius:16px}nav .on{background:#ffb454;color:#0e1a2b;font-weig
 @keyframes pulse{50%{box-shadow:0 0 0 10px #ffb45411}}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#13233a;color:#e8eaed}
 .leaflet-popup-content button{margin-top:6px;background:#ffb454;color:#0e1a2b;font-size:13px}
+
+/* kurs, rozkład brygadowy, godziny w rozkładzie */
+.ghost{background:none;border:1px solid #2f4a70;border-radius:8px;padding:6px 12px;color:#ffd08a;margin-top:6px}
+.primary{display:block;width:100%;background:#ffb454;color:#0e1a2b;font-weight:700;border-radius:10px;padding:11px;margin:4px 0 12px}
+.num{width:26px;height:26px;box-sizing:border-box;border-radius:50%;background:#ffb454;color:#0e1a2b;border:2px solid #0e1a2b;font:700 12px/22px system-ui;text-align:center}
+.course .row{position:relative;gap:12px}
+.course i{position:relative;z-index:1;flex:none;width:28px;height:28px;border-radius:50%;background:#ffb454;color:#0e1a2b;font:700 13px/28px system-ui;text-align:center}
+.course .row:not(:last-child) i:after{content:'';position:absolute;left:12px;top:28px;width:4px;height:26px;background:#ffb454}
+.course .row span:first-of-type{flex:1}
+.course .row:first-child span:first-of-type{font-weight:700}
+.course .chip{background:none;border:1px solid #2f4a70;flex:none}
+.trip{border-bottom:1px solid #223756;padding:8px 0;scroll-margin-top:4px}
+.trip.next{background:#13233a;border-radius:10px;box-shadow:inset 3px 0 #ffb454}
+.end{display:grid;grid-template-columns:52px 14px 1fr;gap:8px;padding:6px 4px;align-items:stretch}
+.end time{color:#9aa0a6}
+.end i{position:relative}
+.end i:before{content:'';position:absolute;left:1px;top:3px;width:12px;height:12px;border-radius:50%;background:#ffb454}
+.end:first-child i:after{content:'';position:absolute;left:6px;top:17px;bottom:-10px;width:2px;background:#ffb454}
+.end small{display:block;color:#9aa0a6;margin-top:4px;line-height:1.6}
+.end ul{list-style:none;padding:0;margin:8px 0 0;font-size:14px}
+.end li{padding:4px 0}.end li span{color:#9aa0a6;margin-right:6px}
+.pause{display:flex;gap:18px;padding:10px 4px;color:#9aa0a6;border-bottom:1px solid #223756}
+.mins{display:flex;flex-wrap:wrap;gap:6px}
+.mins button{background:#13233a;border-radius:8px;padding:6px 10px;text-align:left;max-width:100%}
+.mins b{display:block;font-size:16px;color:#ffd08a}
+.mins small{display:block;color:#9aa0a6;font-size:11px}

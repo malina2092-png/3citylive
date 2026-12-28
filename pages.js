@@ -1,6 +1,6 @@
 // Panel przystanku i zakładka Rozkłady.
 let routes = null, stopLineIds = null, miniMap = null;
-let view = { name: 'lines' }, lineSearch = '', typeFilter = '', stopSearch = '', viewToken = 0, stopTab = 'dep';
+let tableDeps = [], view = { name: 'lines' }, lineSearch = '', typeFilter = '', stopSearch = '', viewToken = 0, stopTab = 'dep';
 
 const getRoutes = async () => routes ||= (await api('gda-routes')).routes
   .sort((a, b) => a.line.localeCompare(b.line, 'pl', { numeric: true }));
@@ -172,25 +172,34 @@ async function renderTable(v, put) {
   const ids = v.only ? [v.only] : byStop[v.stopId] || [];
   const date = nextDate(v.type);
   const results = await Promise.allSettled(ids.map(async id => {
-    const line = all.find(r => r.id === id)?.line || id;
+    const route = all.find(r => r.id === id), line = route?.line || id;
     const found = [];
     for (const run of splitRuns(await getTimes(id, date))) run.forEach((r, i) => {
       // ostatni przystanek kursu to przyjazd, nie odjazd
       if (r.stopId === v.stopId && i < run.length - 1 && !r.nonpassenger && !r.virtual)
-        found.push({ t: mins(r.departureTime), line, brigade: r.busServiceName, to: stopName(stopById[run.at(-1).stopId]) });
+        found.push({ t: mins(r.departureTime), line, routeId: id, type: route?.type, run, from: r.stopSequence, date, brigade: r.busServiceName, to: stopName(stopById[run.at(-1).stopId]) });
     });
     return found;
   }));
   const deps = results.flatMap(r => r.value || []).sort((a, b) => a.t - b.t);
+  tableDeps = deps;
   const failed = results.filter(r => r.status === 'rejected').length;
   const hours = new Map();
   for (const d of deps) { const h = Math.floor(d.t / 60) % 24; if (!hours.has(h)) hours.set(h, []); hours.get(h).push(d); }
-  put(head + `<p class="muted">Rozkład na ${date}${failed ? ` · nie pobrano linii: ${failed}` : ''}</p>` + (deps.length ? `<table><tr><th>Godzina</th><th>Minuty (linia, brygada, kierunek)</th></tr>${[...hours].map(([h, list]) =>
-    `<tr><th>${h}</th><td>${list.map(d => `<div><b>${String(d.t % 60).padStart(2, '0')}</b> <span class="muted">${esc(d.line)}${d.brigade ? ' · ' + esc(d.brigade) : ''} → ${esc(d.to)}</span></div>`).join('')}</td></tr>`).join('')}</table>` : '<p>Brak odjazdów w tym dniu.</p>'));
+  const many = new Set(deps.map(d => d.line)).size > 1;
+  let n = 0;
+  put(head + `<p class="muted">Rozkład na ${date}${failed ? ` · nie pobrano linii: ${failed}` : ''} · dotknij godziny, aby zobaczyć kurs</p>` + (deps.length ? `<table><tr><th>Godzina</th><th>Minuty</th></tr>${[...hours].map(([h, list]) =>
+    `<tr><th>${h}</th><td><div class="mins">${list.map(d => `<button data-course="${n++}"><b>${String(d.t % 60).padStart(2, '0')}</b><small>${many ? esc(d.line) + ' · ' : ''}${esc(d.brigade || '')} → ${esc(d.to)}</small></button>`).join('')}</div></td></tr>`).join('')}</table>` : '<p>Brak odjazdów w tym dniu.</p>'));
 }
 
 let previousLine = null;
 function timesClick(d) {
+  if (d.course !== undefined) {
+    const c = tableDeps[d.course];
+    showTab('map');
+    openCourse({ ...c, back: () => showTab('times') });
+    return;
+  }
   if (d.view) view = d.view === 'back' && previousLine ? previousLine : { name: d.view === 'stops' ? 'stops' : 'lines' };
   else if (d.type) typeFilter = typeFilter === d.type ? '' : d.type;
   else if (d.route) view = { name: 'line', routeId: Number(d.route) };

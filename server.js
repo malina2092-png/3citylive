@@ -29,7 +29,7 @@ function slimStops(data) {
   for (const [, list] of lists) for (const s of list) byId.set(Number(s.stopId), {
     stopId: Number(s.stopId), name: s.stopName || s.stopDesc || '', code: s.stopCode || s.subName || '',
     lat: Number(s.stopLat), lon: Number(s.stopLon),
-    hidden: on(s.virtual) || on(s.nonpassenger) || on(s.depot),
+    hidden: on(s.virtual) || on(s.nonpassenger) || on(s.depot), onDemand: on(s.onDemand),
   });
   console.log('przystanki, listy:', lists.map(([k, l]) => k + '=' + l.length).join(' '), 'razem:', byId.size);
   if (!byId.size) throw new Error('nieznany format listy przystanków');
@@ -46,10 +46,14 @@ async function allStops() {
     for (const s of JSON.parse(r.value)) byId.set(s.stopId, s);
   });
   if (!byId.size) throw new Error('brak listy przystanków');
-  try { for (const s of (await gdynia.load()).stops.values()) byId.set(s.stopId, s); }
-  catch (e) { console.error('przystanki Gdyni', e.message); }
-  console.log('przystanki po połączeniu:', byId.size);
-  return JSON.stringify({ stops: [...byId.values()] });
+  let partial = false;
+  try {
+    const db = await Promise.race([gdynia.load(), new Promise(ok => setTimeout(ok, 1500))]);
+    if (db) for (const s of db.stops.values()) byId.set(s.stopId, s);
+    else partial = true;
+  } catch (e) { partial = true; console.error('przystanki Gdyni', e.message); }
+  console.log('przystanki po połączeniu:', byId.size, 'na żądanie:', [...byId.values()].filter(s => s.onDemand).length, partial ? '(bez Gdyni)' : '');
+  return JSON.stringify({ stops: [...byId.values()], partial });
 }
 
 const yes = v => v === true || Number(v) === 1;

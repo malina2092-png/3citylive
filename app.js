@@ -88,6 +88,8 @@ function drawStops() {
 map.on('moveend', () => { drawStops(); draw(); });
 
 const stopName = s => s ? `${s.name} ${s.code}` : 'Przystanek';
+// oznaczenie bywa tylko w rozkładzie albo tylko na liście przystanków
+const onDemand = r => r.onDemand || stopById[r.stopId]?.onDemand;
 
 function closePanel() { course = null; map.closePopup(); $('panel').classList.remove('big', 'small'); sel = selStop = null; ahead = []; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
 $('close').onclick = () => { closePanel(); drawStops(); };
@@ -129,7 +131,7 @@ async function openCourse(c) {
   $('content').innerHTML = `<div class="stick"><div class="top"><div class="title"><span class="badge">${c.type === 'TRAM' ? icons.tram : icons.bus} ${esc(c.line)}</span><span>${esc(last?.name || '')}</span></div></div>
     <div class="top"><button class="ghost" data-back="1">‹ Wróć</button><span class="muted">${esc(c.date)}${c.brigade ? ' · brygada ' + esc(c.brigade) : ''}</span></div></div>
     <div class="course">${rows.map((r, i) => `<button class="row" data-stop="${Number(r.stopId)}" data-time="${clock(mins(r.departureTime))}">
-      <i>${i + 1}</i><span>${r.onDemand ? '✋ ' : ''}${esc(stopName(stopById[r.stopId]))}</span><span class="chip">${clock(mins(r.departureTime))}</span></button>`).join('')}</div>`;
+      <i>${i + 1}</i><span>${onDemand(r) ? '✋ ' : ''}${esc(stopName(stopById[r.stopId]))}</span><span class="chip">${clock(mins(r.departureTime))}</span></button>`).join('')}</div>`;
   $('content').scrollTop = 0;
   const points = rows.map(r => stopById[r.stopId]);
   const marks = points.map((s, i) => s && L.marker([s.lat, s.lon], { zIndexOffset: 300,
@@ -191,7 +193,7 @@ function routeHtml(v, runs) {
   const row = (r, passed, tag = '') => {
     const t = mins(r.departureTime), left = t + d - now;
     return `<button class="row ${passed ? 'past' : ''} ${tag && !passed ? 'target' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
-      <i></i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
+      <i></i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : ''}</span>
       <span class="when">${!passed && left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
       <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
   };
@@ -322,6 +324,7 @@ async function renderVehicle(first) {
   if (first) put('<p>Ładowanie…</p>');
   try {
     const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${v.date || today()}`);
+    if (!stops.length) return put('<p>Ładowanie nazw przystanków…</p>');
     const runs = splitRuns(d.stopTimes || []);
     put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
     if (vtab === 'brig' && mine === token) fillLengths(v);
@@ -542,13 +545,23 @@ $('me').onclick = () => map.locate({ setView: true, maxZoom: 16 });
 map.on('locationfound', e => { meDot?.remove(); meDot = L.circleMarker(e.latlng, { radius: 8, color: '#fff', fillColor: '#3b82f6', fillOpacity: 1 }).addTo(map); });
 map.on('locationerror', () => { $('status').textContent = 'Nie udało się ustalić lokalizacji'; });
 
+function setStops(list) {
+  stopById = Object.fromEntries(list.map(x => [x.stopId, x]));
+  stops = list.filter(x => !x.hidden && x.lat && x.lon);
+  drawStops();
+  if (tab === 'favs') showTab('favs');
+  if (sel && vtab !== 'veh') renderVehicle(false);
+}
+
 async function loadStops() {
+  // zapamiętana lista daje nazwy od razu, zanim serwer odpowie
+  if (!stops.length) { const saved = load('stops', null); if (saved?.length) setStops(saved); }
   try {
     const d = await api('gda-stops');
-    stopById = Object.fromEntries(d.stops.map(x => [x.stopId, x]));
-    stops = d.stops.filter(x => !x.hidden && x.lat && x.lon);
-    drawStops();
-    if (tab === 'favs') showTab('favs');
+    // niepełna odpowiedź (bez Gdyni) nie może zastąpić pełnej
+    setStops(d.partial ? Object.values({ ...stopById, ...Object.fromEntries(d.stops.map(x => [x.stopId, x])) }) : d.stops);
+    if (d.partial) setTimeout(loadStops, 15000);
+    else save('stops', d.stops);
   } catch (e) {
     console.error(e);
     $('status').textContent = 'Nie udało się pobrać przystanków, ponawiam…';

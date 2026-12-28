@@ -135,3 +135,16 @@ nav button{border-radius:16px}nav .on{background:#ffb454;color:#0e1a2b;font-weig
 #content{padding-top:0}
 .stick{position:sticky;top:0;z-index:5;background:#0e1a2b;margin:0 -14px;padding:10px 14px 1px}
 .stick .tabs{margin:6px 0}
+/* gdzie jest pojazd */
+.here{height:auto;padding:6px 0 6px 34px;color:#e8eaed}
+.here span{top:50%;margin-top:-16px}
+.here p{flex:1;margin:0;background:#2a2416;border:2px solid #ffb454;border-radius:12px;padding:10px 12px;line-height:1.45;font-size:15px}
+.here p b{color:#ffd08a}.here p small{display:block;color:#9aa0a6;font-size:12px}
+.tag{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#ffb454}
+.past .tag{color:inherit}
+.line .row.past{opacity:.6}
+.line .row.target{background:#1d3250;border-radius:12px}
+.line .row.target i{background:#ffb454}
+/* więcej miejsca na przystanki pod nieruchomym nagłówkiem */
+#panel:not(.big):not(.small){height:64%}
+.stick .tabs button{padding-top:7px;padding-bottom:7px}

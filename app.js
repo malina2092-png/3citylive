@@ -186,15 +186,24 @@ function routeHtml(v, runs) {
   const next = all.slice(from + 1);
   ahead = next.map(r => r.stopId);
   drawStops();
-  const row = (r, passed) => {
+  const row = (r, passed, tag = '') => {
     const t = mins(r.departureTime), left = t + d - now;
-    return `<button class="row ${passed ? 'past' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
-      <i></i><span>${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
+    return `<button class="row ${passed ? 'past' : ''} ${tag && !passed ? 'target' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
+      <i></i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
       <span class="when">${!passed && left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
       <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
   };
-  const bus = `<div class="here"><span>${icons[kind(v)]}</span><small>${at?.atStop ? 'na przystanku' : from < 0 ? 'przed startem' : next.length ? 'w drodze' : 'koniec trasy'}</small></div>`;
-  return '<div class="line">' + (from >= 0 ? row(all[from], true) : '') + bus + next.map(r => row(r, false)).join('') + '</div>';
+  // opis słowny: gdzie dokładnie jest pojazd
+  const name = r => `<b>${esc(stopName(stopById[r.stopId]))}</b>`;
+  const what = kind(v) === 'tram' ? 'Tramwaj' : 'Autobus';
+  const stands = at?.atStop && next.length;
+  const text = !next.length ? `${what} skończył trasę`
+    : stands ? `${what} stoi na przystanku ${name(next[0])}`
+    : from < 0 ? `${what} jeszcze przed przystankiem ${name(next[0])}`
+    : `${what} jest między ${name(all[from])} a ${name(next[0])}`;
+  const bus = `<div class="here"><span>${icons[kind(v)]}</span><p>${text}${at ? '' : '<small>szacunek z rozkładu</small>'}</p></div>`;
+  return '<div class="line">' + (from >= 0 ? row(all[from], true, 'Poprzedni') : '') + bus +
+    next.map((r, i) => row(r, false, i ? '' : stands ? 'Tu stoi' : 'Następny')).join('') + '</div>';
 }
 
 // Zwraca indeks ostatnio miniętego przystanku na podstawie pozycji pojazdu.

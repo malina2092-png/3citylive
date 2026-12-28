@@ -271,14 +271,27 @@ async function fillLengths(v) {
   }
 }
 
+// W Gdyni przewoźnika wskazuje pierwsza cyfra czterocyfrowego numeru taborowego.
+const GDY_CARRIERS = { 2: 'PKM Gdynia', 3: 'PKT Gdynia', 5: 'PKA Gdynia', 6: 'PKS Gdynia', 7: 'PA Gryf' };
+const CARRIER_NAMES = { 'PKM Gdynia': 'Przedsiębiorstwo Komunikacji Miejskiej', 'PKT Gdynia': 'Przedsiębiorstwo Komunikacji Trolejbusowej',
+  'PKA Gdynia': 'Przedsiębiorstwo Komunikacji Autobusowej', GAiT: 'Gdańskie Autobusy i Tramwaje' };
+
+function carrierHtml(v, f) {
+  const name = v.city === 'gda' ? f?.carrier : /^\d{4}$/.test(v.code) ? GDY_CARRIERS[v.code[0]] : null;
+  const [organizer, site] = v.city === 'gda' ? ['ZTM w Gdańsku', 'ztm.gda.pl'] : ['ZKM w Gdyni', 'zkmgdynia.pl'];
+  return `<div class="carrier"><span class="muted">Przewoźnik</span><b>${esc(name || 'brak danych')}</b>
+    ${CARRIER_NAMES[name] ? `<span>${CARRIER_NAMES[name]}</span>` : ''}
+    <span class="muted">Organizator: ${organizer} · <a href="https://${site}" target="_blank" rel="noopener">${site}</a></span></div>`;
+}
+
 function vehicleHtml(v) {
   const f = v.city === 'gda' ? fleet[v.code] : null;
-  if (!f) return '<p>Brak danych o modelu pojazdu.</p>';
-  const rows = [['Model', `${f.brand} ${f.model}`], ['Rok produkcji', f.productionYear], ['Przewoźnik', f.carrier], ['Długość (m)', f.length],
+  if (!f) return carrierHtml(v) + '<p>Brak danych o modelu pojazdu.</p>';
+  const rows = [['Model', `${f.brand} ${f.model}`], ['Rok produkcji', f.productionYear], ['Długość (m)', f.length],
     ['Miejsca siedzące', f.seats], ['Miejsca stojące', f.standingPlaces]];
   for (const [n, k] of [['Klimatyzacja', 'airConditioning'], ['Rampa dla wózków', 'wheelchairsRamp'], ['USB', 'usb'], ['Biletomat', 'ticketMachine'], ['Uchwyty na rowery', 'bikeHolders']])
     rows.push([n, f[k] ? 'tak' : 'nie']);
-  return rows.map(([a, b]) => `<div class="row"><span class="muted">${a}</span><span>${esc(b)}</span></div>`).join('') +
+  return carrierHtml(v, f) + rows.map(([a, b]) => `<div class="row"><span class="muted">${a}</span><span>${esc(b)}</span></div>`).join('') +
     (/^https:/.test(f.photo) ? `<p><img src="${esc(f.photo)}" alt="Zdjęcie pojazdu"></p>` : '');
 }
 

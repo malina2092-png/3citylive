@@ -129,3 +129,5 @@ nav button{border-radius:16px}nav .on{background:#ffb454;color:#0e1a2b;font-weig
 .mins button{background:#13233a;border-radius:8px;padding:6px 10px;text-align:left;max-width:100%}
 .mins b{display:block;font-size:16px;color:#ffd08a}
 .mins small{display:block;color:#9aa0a6;font-size:11px}
+.carrier{background:#13233a;border-radius:12px;padding:12px;margin:4px 0 10px;box-shadow:inset 3px 0 #ffb454}
+.carrier>*{display:block}.carrier b{font-size:18px;margin:2px 0}

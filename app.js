@@ -336,7 +336,44 @@ const stopRow = s => `<button class="row" data-stop="${Number(s.stopId)}"><span>
 const plain = html => new DOMParser().parseFromString(String(html ?? ''), 'text/html').body.textContent.trim();
 let tab = 'map';
 
+let vehicleQuery = '';
+const plainText = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+
+// Szuka po numerze bocznym, linii, brygadzie, kierunku i modelu.
+function vehicleResults() {
+  const q = plainText(vehicleQuery.trim()), box = $('vr');
+  if (!box) return;
+  if (!q) { box.innerHTML = `<p class="muted">Wpisz numer pojazdu, linię, brygadę, kierunek albo model. Teraz na trasie: ${vehicles.length}.</p>`; return; }
+  const model = f => f ? `${f.brand} ${f.model}` : '';
+  // trafienia w numer i linię idą na górę listy
+  const rank = v => plainText(v.code) === q ? 0 : plainText(v.line) === q ? 1 : plainText(v.code).startsWith(q) ? 2 : 3;
+  const found = vehicles.filter(v => (q.length < 3 ? plainText(v.code) === q : plainText(v.code).includes(q)) || plainText(v.line) === q ||
+      plainText(`${v.service || ''}|${v.headsign || ''}|${model(fleetOf(v))}`).includes(q))
+    .sort((x, y) => rank(x) - rank(y) || String(x.line).localeCompare(String(y.line), 'pl', { numeric: true }));
+  const running = new Set(vehicles.filter(v => v.city === 'gda').map(v => v.code));
+  const idle = q.length < 3 ? [] : Object.entries(fleet).filter(([code, f]) => !running.has(code) && (code.includes(q) || plainText(model(f)).includes(q)));
+  box.innerHTML = found.slice(0, 80).map(v => `<button class="card" data-veh="${esc(v.key)}">
+      <span class="badge">${icons[kind(v)]} ${esc(v.line)}</span>
+      <span class="grow">${esc(v.headsign || 'brak kierunku')}<br><span class="muted">nr ${esc(v.code)}${v.service ? ' · brygada ' + esc(v.service) : ''}${fleetOf(v) ? '<br>' + esc(model(fleetOf(v))) : ''}</span></span>
+      <span class="muted">${v.city === 'gda' ? 'Gdańsk' : 'Gdynia'}</span></button>`).join('') +
+    (idle.length ? `<h3>Poza trasą (Gdańsk)</h3>${idle.slice(0, 20).map(([code, f]) => `<div class="row"><span>nr ${esc(code)}<br><span class="muted">${esc(model(f))}</span></span><span class="muted">nie jedzie teraz</span></div>`).join('')}` : '') ||
+    '<p>Nic nie znaleziono.</p>';
+}
+
+function showVehicle(key) {
+  const v = vehicles.find(x => x.key === key);
+  if (!v) return;
+  if (city !== 'all' && v.city !== city) { city = 'all'; save('city', city); }
+  if (lineQuery() && lineQuery() !== String(v.line).toUpperCase()) { $('line').value = ''; $('search').hidden = true; }
+  showTab('map');
+  map.setView([v.lat, v.lon], 16, { animate: false });
+  openVehicle(v);
+}
+$('find').onclick = () => { closePanel(); drawStops(); showTab('find'); $('vq').focus(); };
+$('page').addEventListener('input', e => { if (e.target.id === 'vq') { vehicleQuery = e.target.value; vehicleResults(); } });
+
 const pages = {
+  find: () => `<h2>Szukaj pojazdu</h2><input id="vq" type="search" placeholder="np. 2001, N4, Pesa" value="${esc(vehicleQuery)}"><div id="vr"></div>`,
   favs: () => `<h2>Ulubione</h2><h3>Linie</h3>${favs.map(l => `<button class="row" data-line="${esc(l)}"><span><b class="badge">${esc(l)}</b></span><span>›</span></button>`).join('') || '<p class="muted">Otwórz filtr na mapie, wpisz linię i dotknij ☆.</p>'}
     <h3>Przystanki</h3>${favStops.map(id => stopById[id]).filter(Boolean).map(stopRow).join('') || '<p class="muted">Dotknij przystanku i dodaj go do ulubionych.</p>'}`,
   times: () => timesPage(),
@@ -354,6 +391,7 @@ async function showTab(t) {
   if (t === 'map') return map.invalidateSize();
   $('page').innerHTML = pages[t]();
   if (t === 'times') return renderTimes();
+  if (t === 'find') return vehicleResults();
   if (t !== 'msgs') return;
   try {
     const d = await api('gda-messages');
@@ -367,6 +405,7 @@ $('page').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (tab === 'times') return timesClick(d);
+  if (d.veh) return showVehicle(d.veh);
   if (d.stop && stopById[d.stop]) { const s = stopById[d.stop]; showTab('map'); map.setView([s.lat, s.lon], 16); openStop(s); }
   if (d.line) { closePanel(); showTab('map'); $('search').hidden = false; $('line').value = d.line; map.setZoom(11); draw(); }
   if (d.theme) { dark = !dark; save('dark', dark); theme(); showTab('menu'); }
@@ -414,6 +453,7 @@ async function init() {
       await loadVehicles().catch(console.error);
       if (sel && vtab !== 'veh') renderVehicle(false);
       if (selStop) renderStop();
+      if (tab === 'find') vehicleResults();
     }
     setTimeout(tick, 15000);
   };

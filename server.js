@@ -165,21 +165,17 @@ http.createServer(async (req, res) => {
   gdynia.load().catch(e => console.error(e.message));
 });
 
-// Diagnostyka po starcie: co naprawdę zwracają źródła Gdyni.
+// Kontrola po starcie (tymczasowa): czy dane na żywo z Gdyni pasują do rozkładu.
 setTimeout(async () => {
-  const peek = async (label, url) => {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
-      console.log('diag', label, res.status, (await res.text()).slice(0, 700));
-    } catch (e) { console.log('diag', label, 'błąd', e.message, e.cause?.code || ''); }
-  };
-  await peek('pozycje', SOURCES['gdy-vehicles'][0]);
   try {
     const db = await gdynia.load();
     const list = JSON.parse(await combined('gdy-vehicles', () => '')).vehicles;
-    console.log('diag pojazdy', list.length, 'z kursem', list.filter(v => v.tripId).length, 'z linią', list.filter(v => v.routeShortName !== '?').length);
-    const stop = [...db.stops.values()].find(s => /Dworzec Gł/.test(s.name)) || [...db.stops.values()][0];
-    await peek('opóźnienia ' + stop.name, 'https://api.zdiz.gdynia.pl/pt/delays?stopId=' + (stop.stopId - gdynia.OFFSET));
-    console.log('diag odjazdy', stop.name, (await gdynia.departures(stop.stopId)).departures.length);
+    console.log('diag pojazdy', list.length, 'z kursem', list.filter(v => v.tripId).length, JSON.stringify(list[0]));
+    const feed = JSON.parse(await get(...SOURCES['gdy-vehicles']));
+    const trip = feed.entity[0]?.vehicle.trip;
+    console.log('diag kurs', JSON.stringify(trip), 'rozkład:', [...db.trips].filter(([, t]) => t.route === trip?.route_id).slice(0, 3).map(([id, t]) => id + '@' + t.times[0]?.[3]).join(' '));
+    const stop = [...db.stops.values()].find(s => /Dworzec Gł/.test(s.name));
+    const d = (await gdynia.departures(stop.stopId)).departures;
+    console.log('diag odjazdy', d.length, 'na żywo', d.filter(x => x.status === 'REALTIME').length);
   } catch (e) { console.log('diag błąd', e.stack); }
 }, 30000);

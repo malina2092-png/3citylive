@@ -46,7 +46,7 @@ async function loadVehicles() {
   if (gdy.status === 'fulfilled') for (const v of gdy.value.vehicles || [])
     next.push({ key: 'gdy' + v.vehicleId, city: 'gdy', line: v.routeShortName, code: String(v.vehicleCode),
       lat: v.lat, lon: v.lon, headsign: v.headsign, time: v.generated, dir: v.direction, service: v.vehicleService,
-      routeId: v.routeId, tripId: v.tripId, startClock: v.startClock, type: v.type });
+      routeId: v.routeId, tripId: v.tripId, startClock: v.startClock, date: v.date, type: v.type });
   else failed.push('Gdynia');
   vehicles = next;
   if (sel) sel = vehicles.find(v => v.key === sel.key) || sel;
@@ -219,7 +219,7 @@ async function renderVehicle(first) {
   if (vtab === 'veh') return;
   if (first) put('<p>Ładowanie…</p>');
   try {
-    const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${today()}`);
+    const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${v.date || today()}`);
     const runs = splitRuns(d.stopTimes || []);
     put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
   } catch (e) { console.error(e); put('<p>Nie udało się pobrać rozkładu.</p>'); }
@@ -227,7 +227,7 @@ async function renderVehicle(first) {
 
 async function drawShape(v, mine) {
   try {
-    const d = await api(`gda-shape?routeId=${v.routeId}&tripId=${v.tripId}&date=${today()}`);
+    const d = await api(`gda-shape?routeId=${v.routeId}&tripId=${v.tripId}&date=${v.date || today()}`);
     if (sel?.key !== v.key) return;
     routeLayer.clearLayers();
     const points = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);

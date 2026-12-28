@@ -62,7 +62,7 @@ function parse(buf) {
   const db = { routes: new Map(), stops: new Map(), trips: new Map(), shapes: new Map(), calendar: [], exceptions: [], patterns: new Map() };
   csv(files, 'routes.txt', r => db.routes.set(r.route_id, { id: OFFSET + Number(r.route_id), line: r.route_short_name, name: r.route_long_name || '', type: kind(r.route_type), city: 'gdy' }));
   csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: s.stop_name, code: s.stop_code && !String(s.stop_name).endsWith(s.stop_code) ? s.stop_code : '', lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
-  csv(files, 'trips.txt', t => db.trips.set(t.trip_id, { route: t.route_id, service: t.service_id, headsign: t.trip_headsign || '', shape: t.shape_id, brigade: t.block_id || t.trip_id, times: [] }));
+  csv(files, 'trips.txt', t => db.trips.set(t.trip_id, { route: t.route_id, service: t.service_id, headsign: t.trip_headsign || '', shape: t.shape_id, brigade: t.block_id || t.trip_id, direction: t.direction_id, times: [] }));
   csv(files, 'stop_times.txt', r => db.trips.get(r.trip_id)?.times.push([r.stop_id, Number(r.stop_sequence), minutes(r.arrival_time), minutes(r.departure_time)]));
   csv(files, 'calendar.txt', c => db.calendar.push(c));
   csv(files, 'calendar_dates.txt', c => db.exceptions.push(c));
@@ -125,12 +125,39 @@ async function shape(tripId) {
   return { coordinates: points || t.times.map(([s]) => db.stops.get(s)).filter(Boolean).map(s => [s.lat, s.lon]) };
 }
 
+// Numer kursu w pozycjach na żywo nie zawsze zgadza się z plikiem rozkładu,
+// więc w razie braku szukamy po linii, godzinie startu, kierunku i dniu kursowania.
+function finder(db) {
+  const byStart = new Map(), days = new Map();
+  for (const t of db.trips.values()) {
+    if (!t.times.length) continue;
+    const k = t.route + '|' + t.times[0][3];
+    if (!byStart.has(k)) byStart.set(k, []);
+    byStart.get(k).push(t);
+  }
+  return (trip, date) => {
+    const exact = db.trips.get(String(trip.trip_id));
+    if (exact) return exact;
+    if (!trip.start_time) return;
+    let list = byStart.get(trip.route_id + '|' + minutes(trip.start_time)) || [];
+    const sameWay = list.filter(t => t.direction === undefined || trip.direction_id === undefined || Number(t.direction) === Number(trip.direction_id));
+    if (sameWay.length) list = sameWay;
+    if (date) {
+      if (!days.has(date)) days.set(date, services(db, date));
+      return list.find(t => days.get(date).has(t.service)) || list[0];
+    }
+    return list[0];
+  };
+}
+
 async function vehicles(feed) {
   const db = await load().catch(e => { console.error(e.message); return null; });
+  const find = db && finder(db);
   return { vehicles: (feed.entity || []).filter(e => !e.is_deleted && e.vehicle?.position).map(({ vehicle: v }) => {
-    const t = db?.trips.get(String(v.trip?.trip_id));
+    const d = v.trip?.start_date, date = /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : undefined;
+    const t = find?.(v.trip || {}, date);
     const route = db?.routes.get(String(t?.route ?? v.trip?.route_id));
-    return { vehicleId: v.vehicle?.id, vehicleCode: v.vehicle?.label, routeShortName: route?.line || '?', headsign: t?.headsign || '',
+    return { date, vehicleId: v.vehicle?.id, vehicleCode: v.vehicle?.label, routeShortName: route?.line || '?', headsign: t?.headsign || '',
       lat: v.position.latitude, lon: v.position.longitude, direction: v.position.bearing, generated: v.timestamp * 1000,
       vehicleService: t?.brigade, routeId: route?.id, tripId: t?.variant,
       startClock: t?.times.length ? clock(t.times[0][3]) : null, type: route?.type };
@@ -154,22 +181,23 @@ async function departures(stopId) {
     const data = await res.json();
     live = Array.isArray(data) ? data : Object.values(data).find(Array.isArray) || [];
   } catch (e) { console.error('opóźnienia Gdyni', e.message); }
-  const liveByTrip = new Map(live.map(x => [String(x.trip_id), x]));
+  // API opóźnień ma własne numery kursów, więc łączymy po linii i godzinie z rozkładu.
+  const liveBy = new Map(live.map(x => [x.routeId + '|' + x.theoreticalTime, x]));
   const out = [];
   for (const shift of [-1, 0, 1]) {
     const date = new Date(now + shift * 86400e3).toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
     const on = services(db, date);
-    for (const [tripId, t] of db.trips) {
+    for (const t of db.trips.values()) {
       if (!on.has(t.service)) continue;
       for (let i = 0; i < t.times.length - 1; i++) {
         if (t.times[i][0] !== own) continue;
         const planned = warsaw(date, t.times[i][3]);
         if (planned < now - 30 * 60000 || planned > now + 12 * 3600e3) continue;
-        const x = Math.abs(planned - now) < 2 * 3600e3 ? liveByTrip.get(tripId) : null;
-        const delay = x ? Number(x.delay_in_seconds) || 0 : 0, estimated = planned + delay * 1000;
+        const x = Math.abs(planned - now) < 2 * 3600e3 ? liveBy.get(t.route + '|' + clock(t.times[i][3])) : null;
+        const delay = x ? Number(x.delayInSeconds) || 0 : 0, estimated = planned + delay * 1000;
         if (estimated < now - 30000) continue;
         out.push({ routeShortName: db.routes.get(t.route)?.line, headsign: t.headsign || db.stops.get(t.times.at(-1)[0])?.name,
-          status: x ? 'REALTIME' : 'SCHEDULED', delayInSeconds: x ? delay : null, vehicleCode: x?.vehicle_code,
+          status: x?.status === 'REALTIME' ? 'REALTIME' : 'SCHEDULED', delayInSeconds: x ? delay : null, vehicleCode: x?.vehicleCode,
           theoreticalTime: new Date(planned).toISOString(), estimatedTime: new Date(estimated).toISOString() });
       }
     }

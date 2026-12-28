@@ -124,8 +124,8 @@ async function openCourse(c) {
   course = { ...c, rows, to: stopName(last), time: clock(mins(rows[0].departureTime)) };
   const mine = course;
   $('panel').hidden = false; $('actions').hidden = false; syncStar(); drawStops(); draw();
-  $('content').innerHTML = `<div class="top"><div class="title"><span class="badge">${c.type === 'TRAM' ? icons.tram : icons.bus} ${esc(c.line)}</span><span>${esc(last?.name || '')}</span></div></div>
-    <div class="top"><button class="ghost" data-back="1">‹ Wróć</button><span class="muted">${esc(c.date)}${c.brigade ? ' · brygada ' + esc(c.brigade) : ''}</span></div>
+  $('content').innerHTML = `<div class="stick"><div class="top"><div class="title"><span class="badge">${c.type === 'TRAM' ? icons.tram : icons.bus} ${esc(c.line)}</span><span>${esc(last?.name || '')}</span></div></div>
+    <div class="top"><button class="ghost" data-back="1">‹ Wróć</button><span class="muted">${esc(c.date)}${c.brigade ? ' · brygada ' + esc(c.brigade) : ''}</span></div></div>
     <div class="course">${rows.map((r, i) => `<button class="row" data-stop="${Number(r.stopId)}" data-time="${clock(mins(r.departureTime))}">
       <i>${i + 1}</i><span>${r.onDemand ? '✋ ' : ''}${esc(stopName(stopById[r.stopId]))}</span><span class="chip">${clock(mins(r.departureTime))}</span></button>`).join('')}</div>`;
   $('content').scrollTop = 0;
@@ -298,11 +298,11 @@ function vehicleHtml(v) {
 async function renderVehicle(first) {
   const v = sel, mine = ++token;
   const age = Math.max(0, Math.round((Date.now() - new Date(v.time)) / 1000));
-  const head = `<div class="top"><div class="title"><span class="badge">${icons[kind(v)]} ${esc(v.line)}</span><span>${esc(v.headsign || '')}</span></div>
+  const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons[kind(v)]} ${esc(v.line)}</span><span>${esc(v.headsign || '')}</span></div>
     <span class="muted">◉ ${age}s temu</span></div>
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${v.service ? '/' + esc(v.service) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
-    <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Rozkład brygadowy']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div>`;
+    <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Rozkład brygadowy']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
   const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; };
   if (vtab === 'veh') put(vehicleHtml(v));
   if (!v.routeId || !v.tripId) { if (vtab !== 'veh') put('<p>Ten pojazd nie ma teraz przypisanego kursu.</p>'); return; }
@@ -334,7 +334,9 @@ $('content').onclick = e => {
   const { vtab: t, stop, time, more, jump, back } = b.dataset;
   if (t) { vtab = t; renderVehicle(false); }
   if (back && course) { const go = course.back; closePanel(); drawStops(); go?.(); }
-  if (jump) $('content').querySelector('.trip.next')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const nextTrip = jump && $('content').querySelector('.trip.next');
+  // przewijamy tuż pod nieruchomy nagłówek
+  if (nextTrip) $('content').scrollBy({ top: nextTrip.getBoundingClientRect().top - $('content').querySelector('.stick').getBoundingClientRect().bottom, behavior: 'smooth' });
   if (more !== undefined && sel) { const k = runKey(brigade[more]); openRuns.has(k) ? openRuns.delete(k) : openRuns.add(k); renderVehicle(false); }
   if (b.dataset.course !== undefined && sel) {
     const v = sel;

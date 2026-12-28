@@ -59,8 +59,8 @@ function departureCard(x) {
 
 async function renderStop() {
   const s = selStop, mine = ++token;
-  const head = `<div class="top"><div class="title"><span class="badge">${icons.timetable}</span><span>${esc(stopName(s))}</span></div><span class="muted">ID: ${Number(s.stopId)}</span></div>
-    <div class="tabs"><button data-stab="dep" class="${stopTab === 'dep' ? 'on' : ''}">Odjazdy</button><button data-stab="table" class="${stopTab === 'table' ? 'on' : ''}">Rozkład</button></div>`;
+  const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons.timetable}</span><span>${esc(stopName(s))}</span></div><span class="muted">ID: ${Number(s.stopId)}</span></div>
+    <div class="tabs"><button data-stab="dep" class="${stopTab === 'dep' ? 'on' : ''}">Odjazdy</button><button data-stab="table" class="${stopTab === 'table' ? 'on' : ''}">Rozkład</button></div></div>`;
   if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
   if (stopTab === 'table') { showTab('times'); view = { name: 'table', stopId: s.stopId, type: dayType(today()) }; stopTab = 'dep'; return renderTimes(); }
   try {

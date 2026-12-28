@@ -131,3 +131,7 @@ nav button{border-radius:16px}nav .on{background:#ffb454;color:#0e1a2b;font-weig
 .mins small{display:block;color:#9aa0a6;font-size:11px}
 .carrier{background:#13233a;border-radius:12px;padding:12px;margin:4px 0 10px;box-shadow:inset 3px 0 #ffb454}
 .carrier>*{display:block}.carrier b{font-size:18px;margin:2px 0}
+/* nagłówek panelu stoi, przewija się tylko lista */
+#content{padding-top:0}
+.stick{position:sticky;top:0;z-index:5;background:#0e1a2b;margin:0 -14px;padding:10px 14px 1px}
+.stick .tabs{margin:6px 0}

@@ -190,24 +190,19 @@ function routeHtml(v, runs) {
   const next = all.slice(from + 1);
   ahead = next.map(r => r.stopId);
   drawStops();
-  const row = (r, passed, tag = '') => {
+  const row = (r, passed, tag = '', here = false) => {
     const t = mins(r.departureTime), left = t + d - now;
     return `<button class="row ${passed ? 'past' : ''} ${tag && !passed ? 'target' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
-      <i></i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : ''}</span>
+      <i${here ? ' class="bus"' : ''}>${here ? icons[kind(v)] : ''}</i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : ''}</span>
       <span class="when">${!passed && left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
       <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
   };
-  // opis słowny: gdzie dokładnie jest pojazd
-  const name = r => `<b>${esc(stopName(stopById[r.stopId]))}</b>`;
-  const what = kind(v) === 'tram' ? 'Tramwaj' : 'Autobus';
+  // ikona pojazdu stoi na kropce przystanku albo jedzie po linii między przystankami
   const stands = at?.atStop && next.length;
-  const text = !next.length ? `${what} skończył trasę`
-    : stands ? `${what} stoi na przystanku ${name(next[0])}`
-    : from < 0 ? `${what} jeszcze przed przystankiem ${name(next[0])}`
-    : `${what} jest między ${name(all[from])} a ${name(next[0])}`;
-  const bus = `<div class="here"><span>${icons[kind(v)]}</span><p>${text}${at ? '' : '<small>szacunek z rozkładu</small>'}</p></div>`;
+  const where = Math.round(Math.max(.15, Math.min(.85, at?.part ?? .5)) * 100);
+  const bus = stands ? '' : `<div class="here"><span style="top:${where}%">${icons[kind(v)]}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
   return '<div class="line">' + (from >= 0 ? row(all[from], true, 'Poprzedni') : '') + bus +
-    next.map((r, i) => row(r, false, i ? '' : stands ? 'Tu stoi' : 'Następny')).join('') + '</div>';
+    next.map((r, i) => row(r, false, i ? '' : stands ? 'Tu stoi' : 'Następny', !i && stands)).join('') + '</div>';
 }
 
 // Zwraca indeks ostatnio miniętego przystanku na podstawie pozycji pojazdu.
@@ -226,7 +221,7 @@ function locate(v, points, times, now) {
   const best = segments.filter(s => s.dist <= min + 60).sort((x, y) => Math.abs(times[x.i + 1] - now) - Math.abs(times[y.i + 1] - now))[0];
   if (best.b < 40) return { from: best.i, atStop: true };
   if (best.a < 40) return { from: best.i - 1, atStop: true };
-  return { from: best.i };
+  return { from: best.i, part: best.a / (best.a + best.b || 1) };
 }
 
 // Przesuwa mapę na przystanek i pokazuje dymek nad panelem.

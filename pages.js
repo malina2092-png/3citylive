@@ -2,8 +2,17 @@
 let routes = null, stopLineIds = null, miniMap = null;
 let tableDeps = [], view = { name: 'lines' }, lineSearch = '', typeFilter = '', stopSearch = '', viewToken = 0, stopTab = 'dep';
 
-const getRoutes = async () => routes ||= (await api('gda-routes')).routes
-  .sort((a, b) => a.line.localeCompare(b.line, 'pl', { numeric: true }));
+// Jedna linia = jedna pozycja, nawet gdy w danych ma kilka numerów trasy.
+const getRoutes = async () => {
+  if (routes) return routes;
+  const byLine = new Map();
+  for (const r of (await api('gda-routes')).routes) {
+    const k = (r.city || 'gda') + '|' + r.line;
+    if (byLine.has(k)) byLine.get(k).ids.push(r.id);
+    else byLine.set(k, { ...r, ids: [r.id] });
+  }
+  return routes = [...byLine.values()].sort((a, b) => a.line.localeCompare(b.line, 'pl', { numeric: true }));
+};
 const getStopLines = async () => stopLineIds ||= await api('gda-stoplines');
 const getTimes = async (routeId, date) => (await api(`gda-stoptimes?routeId=${routeId}&date=${date}`)).stopTimes;
 const typeIcon = t => t === 'TRAM' ? icons.tram : icons.bus;
@@ -120,47 +129,85 @@ function stopResults() {
       <button data-table="${Number(s.stopId)}">Rozkład</button><button data-live="${Number(s.stopId)}">Odjazdy</button></div>`).join('') || '<p>Nic nie znaleziono.</p>';
 }
 
-// Warianty trasy: jeden na każdą parę początek-koniec, ten z największą liczbą kursów.
-function directions(rows) {
-  const best = new Map();
-  const byTrip = new Map();
-  for (const run of splitRuns(rows.filter(r => !r.nonpassenger && !r.virtual))) {
-    const id = run[0].tripId;
-    if (!byTrip.has(id)) byTrip.set(id, { tripId: id, run, count: 0 });
-    const t = byTrip.get(id); t.count++;
-    if (run.length > t.run.length) t.run = run;
+// Łączy warianty trasy w jeden wykaz przystanków na każdy kierunek.
+// variants: [{ run, count, routeId, tripId }]
+function mergeVariants(variants) {
+  const groups = [];
+  const sorted = [...variants].sort((a, b) => b.count * b.run.length - a.count * a.run.length);
+  for (const v of sorted) {
+    const ids = v.run.map(r => r.stopId);
+    // ten sam kierunek = wspólne przystanki w tej samej kolejności
+    let group = null, best = 0;
+    for (const g of groups) {
+      const at = ids.map(id => g.stops.findIndex(x => x.id === id)).filter(j => j >= 0);
+      let forward = 0;
+      for (let k = 1; k < at.length; k++) forward += at[k] > at[k - 1] ? 1 : -1;
+      if (forward > best) { best = forward; group = g; }
+    }
+    if (!group) groups.push(group = { stops: [], variants: [], total: 0 });
+    group.variants.push(v); group.total += v.count;
+    const time = v.run.map(r => mins(r.departureTime));
+    const shared = v.run.findIndex(r => group.stops.some(x => x.id === r.stopId));
+    const shift = shared < 0 ? -time[0] : group.stops.find(x => x.id === v.run[shared].stopId).min - time[shared];
+    let pos = -1, pending = [];
+    const seen = new Set();
+    v.run.forEach((r, k) => {
+      if (seen.has(r.stopId)) return;
+      seen.add(r.stopId);
+      const j = group.stops.findIndex(x => x.id === r.stopId);
+      if (j < 0) return pending.push({ id: r.stopId, min: time[k] + shift, count: v.count });
+      group.stops[j].count += v.count;
+      group.stops.splice(j, 0, ...pending);
+      pos = j + pending.length; pending = [];
+    });
+    group.stops.splice(pos < 0 ? group.stops.length : pos + 1, 0, ...pending);
   }
-  for (const t of byTrip.values()) {
-    const k = t.run[0].stopId + '>' + t.run.at(-1).stopId;
-    if (!best.has(k) || best.get(k).count < t.count) best.set(k, t);
-  }
-  return [...best.values()].sort((a, b) => b.count - a.count);
+  return groups.sort((a, b) => b.total - a.total);
 }
 
 async function renderLine(v, put) {
-  const route = (await getRoutes()).find(r => r.id === v.routeId);
-  const dirs = directions(await getTimes(v.routeId, today()));
+  const route = (await getRoutes()).find(r => r.ids.includes(v.routeId));
   const back = `<button data-view="lines">‹ Linie</button><h2><span class="badge ${typeClass(route.type)}">${esc(route.line)}</span>${esc(route.name)}</h2>`;
-  if (!dirs.length) return put(back + '<p>Ta linia nie ma dziś kursów w rozkładzie.</p>');
-  const dir = dirs.find(d => d.tripId === v.tripId) || dirs[0];
-  const start = mins(dir.run[0].departureTime);
-  const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map(d => `<option value="${Number(d.tripId)}" ${d === dir ? 'selected' : ''}>${esc(stopName(stopById[d.run.at(-1).stopId]))} (od: ${esc(stopName(stopById[d.run[0].stopId]))})</option>`).join('')}</select></label>
-    <div id="mini"></div><div class="line">${dir.run.map((r, i) => `<div class="row"><span class="off">${mins(r.departureTime) - start} min</span><i>${i + 1}</i>
-      <span class="grow">${esc(stopName(stopById[r.stopId]))}</span>
-      <button data-table="${Number(r.stopId)}" data-only="${Number(v.routeId)}">Rozkład</button><button data-live="${Number(r.stopId)}">Odjazdy</button></div>`).join('')}</div>`);
+  put(back + '<p>Ładowanie trasy…</p>');
+  // dni robocze, sobota i niedziela razem, żeby nie zgubić żadnego wariantu
+  const dates = [...new Set(['work', 'sat', 'sun'].map(nextDate))];
+  const results = await Promise.allSettled(route.ids.flatMap(id => dates.map(async date => ({ id, date, rows: await getTimes(id, date) }))));
+  if (results.every(r => r.status === 'rejected')) throw new Error('brak rozkładu');
+  const found = new Map();
+  for (const { value } of results) {
+    if (!value) continue;
+    for (const run of splitRuns(value.rows.filter(r => !r.nonpassenger && !r.virtual))) {
+      const key = run.map(r => r.stopId).join();
+      if (!found.has(key)) found.set(key, { run, count: 0, routeId: value.id, tripId: run[0].tripId, date: value.date });
+      found.get(key).count++;
+    }
+  }
+  const dirs = mergeVariants([...found.values()]);
+  if (!dirs.length) return put(back + '<p>Ta linia nie ma teraz kursów w rozkładzie.</p>');
+  const dir = dirs[v.dir] || dirs[0];
+  const name = id => esc(stopName(stopById[id]));
+  const first = dir.stops[0].min;
+  const label = d => `${name(d.variants[0].run.at(-1).stopId)} (od: ${name(d.variants[0].run[0].stopId)})`;
+  const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map((d, i) => `<option value="${i}" ${d === dir ? 'selected' : ''}>${label(d)}</option>`).join('')}</select></label>
+    <div id="mini"></div><p class="muted">Wszystkie warianty trasy razem.</p><div class="line">${dir.stops.map((x, i) => `<div class="row"><span class="off">${x.min - first} min</span><i>${i + 1}</i>
+      <span class="grow">${name(x.id)}${x.count < dir.total ? '<small class="some">tylko część kursów</small>' : ''}</span>
+      <button data-table="${Number(x.id)}" data-only="${Number(route.ids[0])}">Rozkład</button><button data-live="${Number(x.id)}">Odjazdy</button></div>`).join('')}</div>`);
   if (!ok) return;
-  $('dir').onchange = e => { view = { ...v, tripId: Number(e.target.value) }; renderTimes(); };
-  const points = dir.run.map(r => stopById[r.stopId]).filter(Boolean).map(s => [s.lat, s.lon]);
+  $('dir').onchange = e => { view = { ...v, dir: Number(e.target.value) }; renderTimes(); };
+  const coords = run => run.map(r => stopById[r.stopId]).filter(Boolean).map(s => [s.lat, s.lon]);
+  const points = dir.variants.flatMap(x => coords(x.run));
   if (!points.length) return;
   const mini = miniMap = L.map('mini').fitBounds(points);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(mini);
-  let shape = points;
-  try {
-    const d = await api(`gda-shape?routeId=${v.routeId}&tripId=${dir.tripId}&date=${today()}`);
-    shape = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
-  } catch (e) { console.error(e); }
-  if (miniMap !== mini) return;
-  L.polyline(shape, { color: '#22c55e', weight: 5 }).addTo(mini);
+  for (const x of dir.variants.slice(0, 8)) {
+    let shape = coords(x.run);
+    try {
+      const d = await api(`gda-shape?routeId=${x.routeId}&tripId=${x.tripId}&date=${x.date}`);
+      shape = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
+    } catch (e) { console.error(e); }
+    if (miniMap !== mini) return;
+    L.polyline(shape, { color: '#22c55e', weight: 5 }).addTo(mini);
+  }
 }
 
 async function renderTable(v, put) {
@@ -169,10 +216,10 @@ async function renderTable(v, put) {
     <div class="tabs wide">${[['work', 'Dni robocze'], ['sat', 'Soboty'], ['sun', 'Niedziele i święta']].map(([k, n]) => `<button data-day="${k}" class="${v.type === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   put(head + '<p>Ładowanie rozkładu…</p>');
   const [all, byStop] = await Promise.all([getRoutes(), getStopLines()]);
-  const ids = v.only ? [v.only] : byStop[v.stopId] || [];
+  const ids = v.only ? all.find(r => r.ids.includes(v.only))?.ids || [v.only] : byStop[v.stopId] || [];
   const date = nextDate(v.type);
   const results = await Promise.allSettled(ids.map(async id => {
-    const route = all.find(r => r.id === id), line = route?.line || id;
+    const route = all.find(r => r.ids.includes(id)), line = route?.line || id;
     const found = [];
     for (const run of splitRuns(await getTimes(id, date))) run.forEach((r, i) => {
       // ostatni przystanek kursu to przyjazd, nie odjazd

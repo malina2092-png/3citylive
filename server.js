@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const gdynia = require('./gdynia');
 
 const CKAN = 'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource';
 const SOURCES = {
@@ -13,7 +14,6 @@ const SOURCES = {
   'gda-fleet':    ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/baza-pojazdow.json?v=2', 86400],
   'gdy-vehicles': ['https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions', 15],
   'gda-messages': ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/bsk.json?v=2', 60],
-  'gdy-routes':   ['https://api.zdiz.gdynia.pl/pt/routes', 86400],
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -46,6 +46,8 @@ async function allStops() {
     for (const s of JSON.parse(r.value)) byId.set(s.stopId, s);
   });
   if (!byId.size) throw new Error('brak listy przystanków');
+  try { for (const s of (await gdynia.load()).stops.values()) byId.set(s.stopId, s); }
+  catch (e) { console.error('przystanki Gdyni', e.message); }
   console.log('przystanki po połączeniu:', byId.size);
   return JSON.stringify({ stops: [...byId.values()] });
 }
@@ -95,6 +97,27 @@ async function get(url, ttl, transform) {
   return body;
 }
 
+// Odpowiedzi łączące oba miasta albo dotyczące tylko Gdyni (id >= OFFSET).
+async function combined(name, q) {
+  const big = k => /^\d{7}$/.test(q(k)) && Number(q(k)) >= gdynia.OFFSET;
+  if (name === 'gda-stops') return allStops();
+  if (name === 'gdy-vehicles') return JSON.stringify(await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles']))));
+  if (name === 'gda-routes' || name === 'gda-stoplines') {
+    const [a, b] = await Promise.allSettled([get(...SOURCES[name]), gdynia.load()]);
+    if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
+    for (const r of [a, b]) if (r.status === 'rejected') console.error(name, r.reason.message);
+    const gda = a.status === 'fulfilled' ? JSON.parse(a.value) : {};
+    const gdy = b.status === 'fulfilled' ? b.value : null;
+    return JSON.stringify(name === 'gda-routes'
+      ? { routes: [...gda.routes || [], ...gdy?.routes.values() || []] }
+      : { ...gda, ...gdy?.stopLines });
+  }
+  if (name === 'gda-departures' && big('stopId')) return JSON.stringify(await gdynia.departures(Number(q('stopId'))));
+  if (name === 'gda-stoptimes' && big('routeId') && /^\d{4}-\d\d-\d\d$/.test(q('date'))) return JSON.stringify(await gdynia.stopTimes(Number(q('routeId')), q('date')));
+  if (name === 'gda-shape' && big('routeId')) return JSON.stringify(await gdynia.shape(Number(q('tripId'))));
+  return null;
+}
+
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname.startsWith('/api/')) {
@@ -112,7 +135,7 @@ http.createServer(async (req, res) => {
       src = [GDA + 'shapes?date=' + q('date') + '&routeId=' + q('routeId') + '&tripId=' + q('tripId'), 3600];
     if (!src) { res.writeHead(404); return res.end(); }
     try {
-      const body = name === 'gda-stops' ? await allStops() : await get(...src);
+      const body = await combined(name, q) ?? await get(...src);
       if (name === 'gda-departures') console.log('odjazdy', u.search, (JSON.parse(body).departures || []).length);
       if (name === 'gda-stoptimes') console.log('rozkład', u.search, (JSON.parse(body).stopTimes || []).length);
       const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
@@ -137,4 +160,7 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
     res.end(data);
   });
-}).listen(process.env.PORT || 3000, () => console.log('http://localhost:' + (process.env.PORT || 3000)));
+}).listen(process.env.PORT || 3000, () => {
+  console.log('http://localhost:' + (process.env.PORT || 3000));
+  gdynia.load().catch(e => console.error(e.message));
+});

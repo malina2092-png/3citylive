@@ -10,7 +10,7 @@
 - Ciemna mapa, pojazdy z linią, brygadą, numerem i kierunkiem.
 - Trasa, przystanki, dane pojazdu i brygada (Gdańsk).
 - Ulubione, komunikaty, rozkłady przystanków.
-- Gdynia: same pozycje pojazdów. Bez SKM.
+- Gdynia: pozycje, trasy, rozkłady i odjazdy (GTFS i API TRISTAR). Bez SKM.
 
 ## Dane
 ZTM w Gdańsku oraz otwarte dane Gdyni (CC BY), mapa OpenStreetMap.

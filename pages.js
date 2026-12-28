@@ -7,7 +7,7 @@ const getRoutes = async () => routes ||= (await api('gda-routes')).routes
 const getStopLines = async () => stopLineIds ||= await api('gda-stoplines');
 const getTimes = async (routeId, date) => (await api(`gda-stoptimes?routeId=${routeId}&date=${date}`)).stopTimes;
 const typeIcon = t => t === 'TRAM' ? icons.tram : icons.bus;
-const typeClass = t => t === 'TRAM' ? 't-tram' : t === 'FERRY' ? 't-ferry' : 't-bus';
+const typeClass = t => t === 'TRAM' ? 't-tram' : t === 'FERRY' ? 't-ferry' : t === 'TROL' ? 't-trol' : 't-bus';
 
 // ---------- daty rozkładowe ----------
 const HOLIDAYS = ['2026-12-25', '2026-12-26', '2027-01-01', '2027-01-06', '2027-03-28', '2027-03-29', '2027-05-01',
@@ -47,12 +47,13 @@ const features = f => !f ? '' : [['airConditioning', '❄', 'klimatyzacja'], ['w
 function departureCard(x) {
   const live = x.status === 'REALTIME';
   const left = Math.max(0, Math.round((new Date(x.estimatedTime) - Date.now()) / 60000));
-  const vehicle = vehicles.find(v => v.city === 'gda' && v.code === String(x.vehicleCode));
+  const city = selStop?.stopId >= 5000000 ? 'gdy' : 'gda';
+  const vehicle = vehicles.find(v => v.city === city && v.code === String(x.vehicleCode));
   const changed = live && x.theoreticalTime && hm(x.theoreticalTime) !== hm(x.estimatedTime);
   return `<button class="card" ${vehicle ? `data-vehicle="${esc(vehicle.key)}"` : ''}>
-    <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName))?.type)}">${esc(x.routeShortName)}</span>
+    <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName) && (r.city || 'gda') === city)?.type)}">${esc(x.routeShortName)}</span>
     <span class="grow">${esc(x.headsign)}<br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''}</span>
-    <br><span class="muted">${features(fleet[x.vehicleCode])}</span></span>
+    <br><span class="muted">${features(city === 'gda' ? fleet[x.vehicleCode] : null)}</span></span>
     <span class="when"><big>${left < 1 ? '&lt;1' : left} min</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds) ? 'late' : ''}">${hm(x.estimatedTime)}</span></span></button>`;
 }
 
@@ -96,7 +97,7 @@ async function renderTimes() {
     } else if (v.name === 'lines') {
       const list = await getRoutes();
       if (put(subTabs('lines') + `<input id="lq" type="search" placeholder="Wpisz linię" value="${esc(lineSearch)}">
-        <div class="types">${[['TRAM', icons.tram + ' Tramwaje'], ['BUS', icons.bus + ' Autobusy'], ['FERRY', 'Promy']].map(([k, n]) => `<button data-type="${k}" class="${typeFilter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <div class="types">${[['TRAM', icons.tram + ' Tramwaje'], ['BUS', icons.bus + ' Autobusy'], ['TROL', 'Trolejbusy'], ['FERRY', 'Promy']].map(([k, n]) => `<button data-type="${k}" class="${typeFilter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
         <div class="grid" id="grid"></div>`)) lineGrid(list);
     } else if (v.name === 'line') await renderLine(v, put);
     else await renderTable(v, put);

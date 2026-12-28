@@ -7,7 +7,7 @@ const hm = d => new Date(d).toLocaleTimeString('pl-PL', { hour: '2-digit', minut
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
 let favs = load('favs', []), favStops = load('favStops', []), dark = load('dark', true), city = load('city', 'all');
-let vehicles = [], fleet = {}, gdyRoutes = {}, stops = [], stopById = {};
+let vehicles = [], fleet = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
 let showStops = load('showStops', true);
@@ -18,7 +18,8 @@ const icons = {
   tram: svg('<path d="M8 2h8v2h-3v1h3a3 3 0 013 3v8a3 3 0 01-3 3l2 3h-2l-2-3h-4l-2 3H6l2-3a3 3 0 01-3-3V8a3 3 0 013-3h3V4H8zm-1 7v4h10V9z"/>'),
   timetable: svg('<path d="M5 4h14v17H5zm2 5v2h10V9zm0 4v2h10v-2zm0 4v2h6v-2z"/>'),
 };
-const kind = v => /tram/i.test(fleet[v.code]?.transportationType || '') ? 'tram' : 'bus';
+const fleetOf = v => v.city === 'gda' ? fleet[v.code] : null;
+const kind = v => v.type === 'TRAM' || /tram/i.test(fleetOf(v)?.transportationType || '') ? 'tram' : 'bus';
 
 const map = L.map('map', { zoomControl: false }).setView([54.40, 18.58], 12);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
@@ -42,12 +43,11 @@ async function loadVehicles() {
       lat: v.lat, lon: v.lon, delay: v.delay, headsign: v.headsign, speed: v.speed, time: v.generated,
       dir: v.direction, service: v.vehicleService, routeId: v.routeId, tripId: v.tripId, start: v.scheduledTripStartTime });
   else failed.push('Gdańsk');
-  if (gdy.status === 'fulfilled') for (const e of gdy.value.entity || []) {
-    const v = e.vehicle;
-    if (e.is_deleted || !v?.position) continue;
-    next.push({ key: 'gdy' + v.vehicle?.id, city: 'gdy', line: gdyRoutes[v.trip?.route_id] || '?', code: v.vehicle?.label,
-      lat: v.position.latitude, lon: v.position.longitude, dir: v.position.bearing, time: v.timestamp * 1000 });
-  } else failed.push('Gdynia');
+  if (gdy.status === 'fulfilled') for (const v of gdy.value.vehicles || [])
+    next.push({ key: 'gdy' + v.vehicleId, city: 'gdy', line: v.routeShortName, code: String(v.vehicleCode),
+      lat: v.lat, lon: v.lon, headsign: v.headsign, time: v.generated, dir: v.direction, service: v.vehicleService,
+      routeId: v.routeId, tripId: v.tripId, startClock: v.startClock, type: v.type });
+  else failed.push('Gdynia');
   vehicles = next;
   if (sel) sel = vehicles.find(v => v.key === sel.key) || sel;
   draw();
@@ -64,7 +64,7 @@ function draw() {
     const html = `<div class="veh ${v.city} ${late(v.delay) ? 'late' : ''} ${sel?.key === v.key ? 'sel' : ''}">
       ${v.dir != null ? `<u style="transform:rotate(${Number(v.dir)}deg)">↑</u>` : ''}${icons[kind(v)]}<b>${esc(v.line)}</b>
       ${full ? `<small>${brigade ? '/' + esc(brigade) : ''}/${esc(v.code)}</small>` : ''}
-      ${full && fleet[v.code]?.wheelchairsRamp ? '<em>♿</em>' : ''}</div>`;
+      ${full && fleetOf(v)?.wheelchairsRamp ? '<em>♿</em>' : ''}</div>`;
     const icon = L.divIcon({ className: '', iconSize: [0, 0], html });
     let m = markers.get(v.key);
     if (!m) { m = L.marker([v.lat, v.lon], { icon, zIndexOffset: 500 }).addTo(map); markers.set(v.key, m); m.html = html; }
@@ -87,7 +87,7 @@ map.on('moveend', () => { drawStops(); draw(); });
 
 const stopName = s => s ? `${s.name} ${s.code}` : 'Przystanek';
 
-function closePanel() { $('panel').classList.remove('big', 'small'); sel = selStop = null; ahead = []; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
+function closePanel() { map.closePopup(); $('panel').classList.remove('big', 'small'); sel = selStop = null; ahead = []; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
 $('close').onclick = () => { closePanel(); drawStops(); };
 const syncStar = () => { $('pfav').textContent = favs.includes(String(sel?.line).toUpperCase()) ? '★' : '☆'; };
 $('pfav').onclick = () => {
@@ -131,23 +131,59 @@ function routeHtml(v, runs) {
   let mine = runs.filter(r => r[0].tripId === v.tripId);
   const same = mine.filter(r => r[0].busServiceName === v.service);
   if (same.length) mine = same;
-  if (!mine.length || !v.start) return '<p>Brak trasy w rozkładzie.</p>';
-  const start = mins('1899-12-30T' + hm(v.start));
+  if (!mine.length || !(v.start || v.startClock)) return '<p>Brak trasy w rozkładzie.</p>';
+  const start = mins('1899-12-30T' + (v.startClock || hm(v.start)));
   const run = mine.sort((a, b) => Math.abs(mins(a[0].departureTime) % 1440 - start) - Math.abs(mins(b[0].departureTime) % 1440 - start))[0];
   const d = Math.round((v.delay || 0) / 60);
   let now = mins('1899-12-30T' + hm(Date.now()));
   if (mins(run[0].departureTime) - now > 720) now += 1440;
-  const next = run.filter(r => !r.nonpassenger && !r.virtual && mins(r.departureTime) + d >= now);
+  const all = run.filter(r => !r.nonpassenger && !r.virtual);
+  // Gdzie jest pojazd: odcinek trasy najbliżej GPS, a przy remisie najbliższy czasowo.
+  const at = locate(v, all.map(r => stopById[r.stopId]), all.map(r => mins(r.departureTime) + d), now);
+  let from = at ? at.from : all.findLastIndex(r => mins(r.departureTime) + d < now);
+  const next = all.slice(from + 1);
   ahead = next.map(r => r.stopId);
   drawStops();
-  if (!next.length) return '<p>Brak kolejnych przystanków na tym kursie.</p>';
-  return '<div class="line">' + next.map(r => {
+  const row = (r, passed) => {
     const t = mins(r.departureTime), left = t + d - now;
-    return `<button class="row" data-stop="${Number(r.stopId)}">
+    return `<button class="row ${passed ? 'past' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
       <i></i><span>${esc(stopName(stopById[r.stopId]))}${r.onDemand ? ' <small class="muted">na żądanie</small>' : ''}</span>
-      <span class="when">${left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
-      <span>${d ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
-  }).join('') + '</div>';
+      <span class="when">${!passed && left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
+      <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
+  };
+  const bus = `<div class="here"><span>${icons[kind(v)]}</span><small>${at?.atStop ? 'na przystanku' : from < 0 ? 'przed startem' : next.length ? 'w drodze' : 'koniec trasy'}</small></div>`;
+  return '<div class="line">' + (from >= 0 ? row(all[from], true) : '') + bus + next.map(r => row(r, false)).join('') + '</div>';
+}
+
+// Zwraca indeks ostatnio miniętego przystanku na podstawie pozycji pojazdu.
+function locate(v, points, times, now) {
+  const k = Math.cos(v.lat * Math.PI / 180), xy = p => [(p.lon - v.lon) * 111320 * k, (p.lat - v.lat) * 111320];
+  const segments = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    if (!points[i] || !points[i + 1]) continue;
+    const [ax, ay] = xy(points[i]), [bx, by] = xy(points[i + 1]), dx = bx - ax, dy = by - ay;
+    const f = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    segments.push({ i, dist: Math.hypot(ax + f * dx, ay + f * dy), a: Math.hypot(ax, ay), b: Math.hypot(bx, by) });
+  }
+  if (!segments.length) return null;
+  const min = Math.min(...segments.map(s => s.dist));
+  if (min > 700) return null;  // objazd albo błąd GPS: zostaje rozkład
+  const best = segments.filter(s => s.dist <= min + 60).sort((x, y) => Math.abs(times[x.i + 1] - now) - Math.abs(times[y.i + 1] - now))[0];
+  if (best.b < 40) return { from: best.i, atStop: true };
+  if (best.a < 40) return { from: best.i - 1, atStop: true };
+  return { from: best.i };
+}
+
+// Przesuwa mapę na przystanek i pokazuje dymek nad panelem.
+let focusPopup;
+function focusStop(s, time) {
+  $('panel').classList.remove('big', 'small');
+  map.setView([s.lat, s.lon], 17, { animate: false });
+  map.panBy([0, map.getSize().y * 0.3], { animate: false });
+  const box = document.createElement('div');
+  box.innerHTML = `<b>${esc(stopName(s))}</b><br>${time ? 'odjazd ' + esc(time) + '<br>' : ''}<button>Wszystkie odjazdy</button>`;
+  box.querySelector('button').onclick = () => openStop(s);
+  focusPopup = L.popup({ autoPan: false, offset: [0, -10] }).setLatLng([s.lat, s.lon]).setContent(box).openOn(map);
 }
 
 function brigadeHtml(v, runs) {
@@ -176,9 +212,9 @@ async function renderVehicle(first) {
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${v.service ? '/' + esc(v.service) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Rozkład brygadowy']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div>`;
-  const put = body => { if (mine === token) $('content').innerHTML = head + body; };
+  const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; };
   if (vtab === 'veh') put(vehicleHtml(v));
-  if (v.city !== 'gda') { if (vtab !== 'veh') put('<p>Trasa i brygada są na razie dostępne tylko dla Gdańska.</p>'); return; }
+  if (!v.routeId || !v.tripId) { if (vtab !== 'veh') put('<p>Ten pojazd nie ma teraz przypisanego kursu.</p>'); return; }
   if (first) drawShape(v, mine);
   if (vtab === 'veh') return;
   if (first) put('<p>Ładowanie…</p>');
@@ -200,6 +236,13 @@ async function drawShape(v, mine) {
     map.panBy([0, map.getSize().y * 0.27], { animate: false });
   } catch (e) { console.error(e); }
 }
+
+$('content').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const { vtab: t, stop, time } = b.dataset;
+  if (t) { vtab = t; renderVehicle(false); }
+  if (stop && stopById[stop]) focusStop(stopById[stop], time);
+};
 
 // ---------- zakładki ----------
 const stopRow = s => `<button class="row" data-stop="${Number(s.stopId)}"><span>${esc(stopName(s))}</span><span>›</span></button>`;
@@ -279,10 +322,6 @@ async function loadStops() {
 async function init() {
   loadStops();
   api('gda-fleet').then(d => { fleet = Object.fromEntries(d.results.map(v => [String(v.vehicleCode), v])); draw(); }).catch(console.error);
-  try {
-    const d = await api('gdy-routes');
-    for (const r of Array.isArray(d) ? d : d.routes || []) gdyRoutes[r.routeId ?? r.route_id] = r.routeShortName ?? r.route_short_name;
-  } catch {}
   const tick = async () => {
     if (!document.hidden) {
       await loadVehicles().catch(console.error);

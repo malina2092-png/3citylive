@@ -168,19 +168,3 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
 });
-
-// Kontrola po starcie (tymczasowa): baza taboru a pojazdy na trasie.
-setTimeout(async () => {
-  try {
-    const fleet = JSON.parse(await get(...SOURCES['gda-fleet']));
-    const list = fleet.results || [];
-    console.log('diag tabor', Object.keys(fleet).join(','), list.length, JSON.stringify(list[0]));
-    const carriers = {};
-    for (const v of list) carriers[v.carrier] = (carriers[v.carrier] || 0) + 1;
-    console.log('diag przewoźnicy', JSON.stringify(carriers));
-    const live = JSON.parse(await get(...SOURCES['gda-vehicles'])).vehicles || [];
-    const known = new Map(list.map(v => [String(v.vehicleCode), v]));
-    const missing = live.filter(v => !known.get(String(v.vehicleCode))?.carrier).map(v => v.vehicleCode);
-    console.log('diag na trasie', live.length, 'bez przewoźnika', missing.length, missing.slice(0, 40).join(' '));
-  } catch (e) { console.log('diag błąd', e.message); }
-}, 8000);

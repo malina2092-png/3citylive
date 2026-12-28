@@ -290,7 +290,8 @@ const CARRIER_NAMES = { 'PKM Gdynia': 'Przedsiębiorstwo Komunikacji Miejskiej',
   'PKA Gdynia': 'Przedsiębiorstwo Komunikacji Autobusowej', GAiT: 'Gdańskie Autobusy i Tramwaje' };
 
 function carrierHtml(v, f) {
-  const name = v.city === 'gda' ? f?.carrier : /^\d{4}$/.test(v.code) ? GDY_CARRIERS[v.code[0]] : null;
+  // w bazie ZTM pole nazywa się z literówką: "carrirer"
+  const name = v.city === 'gda' ? f?.carrirer || f?.carrier : /^\d{4}$/.test(v.code) ? GDY_CARRIERS[v.code[0]] : null;
   const [organizer, site] = v.city === 'gda' ? ['ZTM w Gdańsku', 'ztm.gda.pl'] : ['ZKM w Gdyni', 'zkmgdynia.pl'];
   return `<div class="carrier"><span class="muted">Przewoźnik</span><b>${esc(name || 'brak danych')}</b>
     ${CARRIER_NAMES[name] ? `<span>${CARRIER_NAMES[name]}</span>` : ''}

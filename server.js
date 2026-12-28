@@ -164,18 +164,3 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
 });
-
-// Kontrola po starcie (tymczasowa): czy dane na żywo z Gdyni pasują do rozkładu.
-setTimeout(async () => {
-  try {
-    const db = await gdynia.load();
-    const list = JSON.parse(await combined('gdy-vehicles', () => '')).vehicles;
-    console.log('diag pojazdy', list.length, 'z kursem', list.filter(v => v.tripId).length, JSON.stringify(list[0]));
-    const feed = JSON.parse(await get(...SOURCES['gdy-vehicles']));
-    const trip = feed.entity[0]?.vehicle.trip;
-    console.log('diag kurs', JSON.stringify(trip), 'rozkład:', [...db.trips].filter(([, t]) => t.route === trip?.route_id).slice(0, 3).map(([id, t]) => id + '@' + t.times[0]?.[3]).join(' '));
-    const stop = [...db.stops.values()].find(s => /Dworzec Gł/.test(s.name));
-    const d = (await gdynia.departures(stop.stopId)).departures;
-    console.log('diag odjazdy', d.length, 'na żywo', d.filter(x => x.status === 'REALTIME').length);
-  } catch (e) { console.log('diag błąd', e.stack); }
-}, 30000);

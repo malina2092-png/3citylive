@@ -164,3 +164,22 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
 });
+
+// Diagnostyka po starcie: co naprawdę zwracają źródła Gdyni.
+setTimeout(async () => {
+  const peek = async (label, url) => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      console.log('diag', label, res.status, (await res.text()).slice(0, 700));
+    } catch (e) { console.log('diag', label, 'błąd', e.message, e.cause?.code || ''); }
+  };
+  await peek('pozycje', SOURCES['gdy-vehicles'][0]);
+  try {
+    const db = await gdynia.load();
+    const list = JSON.parse(await combined('gdy-vehicles', () => '')).vehicles;
+    console.log('diag pojazdy', list.length, 'z kursem', list.filter(v => v.tripId).length, 'z linią', list.filter(v => v.routeShortName !== '?').length);
+    const stop = [...db.stops.values()].find(s => /Dworzec Gł/.test(s.name)) || [...db.stops.values()][0];
+    await peek('opóźnienia ' + stop.name, 'https://api.zdiz.gdynia.pl/pt/delays?stopId=' + (stop.stopId - gdynia.OFFSET));
+    console.log('diag odjazdy', stop.name, (await gdynia.departures(stop.stopId)).departures.length);
+  } catch (e) { console.log('diag błąd', e.stack); }
+}, 30000);

@@ -7,6 +7,7 @@ const hm = d => new Date(d).toLocaleTimeString('pl-PL', { hour: '2-digit', minut
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
 let favs = load('favs', []), favStops = load('favStops', []), dark = load('dark', true), city = load('city', 'all');
+let labels = load('labels', 'auto'), depMode = load('depMode', 'min'), startAt = load('startAt', null);
 let vehicles = [], fleet = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
@@ -21,10 +22,11 @@ const icons = {
 const fleetOf = v => v.city === 'gda' ? fleet[v.code] : null;
 const kind = v => v.type === 'TRAM' || /tram/i.test(fleetOf(v)?.transportationType || '') ? 'tram' : 'bus';
 
-const map = L.map('map', { zoomControl: false }).setView([54.40, 18.58], 12);
+const map = L.map('map', { zoomControl: false }).setView(startAt?.center || [54.40, 18.58], startAt?.zoom || 12);
+if (startAt?.me) map.locate({ setView: true, maxZoom: 15 });
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
 const stopLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
-const theme = () => document.body.classList.toggle('dark', dark);
+const theme = () => { document.body.classList.toggle('dark', dark); document.body.classList.toggle('light', !dark); };
 theme();
 
 const late = s => s != null && s >= 90;
@@ -55,7 +57,7 @@ async function loadVehicles() {
 }
 
 function draw() {
-  const q = lineQuery(), seen = new Set(), full = map.getZoom() >= 15, view = map.getBounds().pad(0.2);
+  const q = lineQuery(), seen = new Set(), full = labels === 'full' || (labels === 'auto' && map.getZoom() >= 15), view = map.getBounds().pad(0.2);
   for (const v of vehicles) {
     if (!v.lat || !v.lon || !view.contains([v.lat, v.lon])) continue;
     if ((q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
@@ -361,6 +363,91 @@ const plain = html => new DOMParser().parseFromString(String(html ?? ''), 'text/
 let tab = 'map';
 
 let vehicleQuery = '';
+
+const tileIcons = {
+  map: '<path d="M12 2a7 7 0 017 7c0 5-7 13-7 13S5 14 5 9a7 7 0 017-7zm0 4.5a2.500 2.500 0 100 5 2.500 2.500 0 000-5z"/>',
+  star: '<path d="M12 2l3 6.500 7 .8-5.200 4.8L18.200 21 12 17.500 5.800 21l1.400-6.900L2 9.300l7-.8z"/>',
+  alert: '<path d="M12 2a10 10 0 110 20 10 10 0 010-20zm-1.300 5v7h2.600V7zm0 8.500V18h2.600v-2.500z"/>',
+  table: '<path d="M7 2h2v2h6V2h2v2h3v18H4V4h3zm-1 7v11h12V9zm2 2h8v2H8zm0 4h5v2H8z"/>',
+  search: '<path d="M10 2a8 8 0 016.300 12.900l5.400 5.400-1.400 1.4-5.4-5.400A8 8 0 1110 2zm0 2.500a5.500 5.500 0 100 11 5.500 5.500 0 000-11z"/>',
+  clock: '<path d="M12 2a10 10 0 110 20 10 10 0 010-20zm0 2.500a7.500 7.500 0 100 15 7.500 7.500 0 000-15zM11 7h2.200v5l3.800 2.200-1.100 1.900L11 13.300z"/>',
+  bus: '<path d="M5 3h14a1 1 0 011 1v15h-2v2h-3v-2H9v2H6v-2H4V4a1 1 0 011-1zm1 3v6h12V6zm1 8.500v2.500h3v-2.500zm7 0v2.500h3v-2.500z"/>',
+  chart: '<path d="M4 10h4v11H4zm6-7h4v18h-4zm6 11h4v7h-4z"/>',
+  city: '<path d="M3 21V9h6V3h9v8h3v10zm2-2h2v-2H5zm0-4h2v-2H5zm6 4h2v-2h-2zm0-4h2v-2h-2zm0-4h2V9h-2zm0-4h2V5h-2zm5 12h2v-2h-2zm0-4h2v-2h-2z"/>',
+  home: '<path d="M12 3l10 9h-3v9h-5v-6h-4v6H5v-9H2z"/>',
+  label: '<path d="M3 5h13l6 7-6 7H3zm4 5v4h7v-4z"/>',
+  time: '<path d="M6 2h12v4l-4 6 4 6v4H6v-4l4-6-4-6z"/>',
+  theme: '<path d="M12 3a9 9 0 109 9 7 7 0 01-9-9z"/>',
+  stop: '<path d="M6 2h12v12h-5v8h-2v-8H6zm3 3v2h6V5zm0 4v2h6V9z"/>',
+};
+const cityName = () => ({ all: 'Gdańsk i Gdynia', gda: 'Gdańsk', gdy: 'Gdynia' })[city];
+function menuHtml() {
+  const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
+  return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje i trolejbusy</p>
+    <div class="tiles">${[['map', 'Mapa', 'map'], ['star', 'Ulubione', 'favs'], ['alert', 'Komunikaty', 'msgs'], ['table', 'Rozkład jazdy', 'times'],
+      ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['chart', 'Statystyki', 'stats']]
+      .map(([i, n, go]) => tile(i, n, `data-go="${go}"`)).join('')}</div>
+    <h2 class="big">Ustawienia</h2><div class="tiles">
+      ${tile('city', 'Miasto', 'data-set="city"', cityName())}
+      ${tile('home', 'Start mapy', 'data-set="start"', startAt?.me ? 'moje położenie' : startAt ? 'zapisany widok' : 'całe Trójmiasto')}
+      ${tile('label', 'Znaczniki pojazdów', 'data-set="labels"', { auto: 'automatyczne', line: 'sama linia', full: 'pełne' }[labels])}
+      ${tile('time', 'Odjazdy', 'data-set="dep"', depMode === 'min' ? 'za ile minut' : 'godzina')}
+      ${tile('theme', 'Motyw', 'data-set="theme"', dark ? 'ciemny' : 'jasny')}
+      ${tile('stop', 'Przystanki na mapie', 'data-set="stops"', showStops ? 'widoczne' : 'ukryte')}
+    </div>
+    <p class="muted">Dane: ZTM w Gdańsku i otwarte dane Gdyni (CC BY). Mapa: OpenStreetMap.</p>`;
+}
+
+function changeSetting(k) {
+  if (k === 'city') { city = { all: 'gda', gda: 'gdy', gdy: 'all' }[city]; save('city', city); }
+  if (k === 'labels') { labels = { auto: 'line', line: 'full', full: 'auto' }[labels]; save('labels', labels); }
+  if (k === 'dep') { depMode = depMode === 'min' ? 'clock' : 'min'; save('depMode', depMode); }
+  if (k === 'theme') { dark = !dark; save('dark', dark); theme(); }
+  if (k === 'stops') { showStops = !showStops; save('showStops', showStops); drawStops(); }
+  // całe Trójmiasto → bieżący widok mapy → moje położenie
+  if (k === 'start') {
+    const c = map.getCenter();
+    startAt = !startAt ? { center: [c.lat, c.lng], zoom: map.getZoom() } : startAt.me ? null : { me: true };
+    save('startAt', startAt);
+  }
+  draw();
+}
+
+const back = title => `<button class="ghost" data-go="menu">‹ Menu</button><h2 class="big">${title}</h2>`;
+const vehicleCard = (v, right, extra = '') => `<button class="card" data-veh="${esc(v.key)}" ${extra}>
+  <span class="badge">${icons[kind(v)]} ${esc(v.line)}</span>
+  <span class="grow">${esc(v.headsign || 'brak kierunku')}<br><span class="muted">nr ${esc(v.code)}${v.service ? ' · brygada ' + esc(v.service) : ''}</span></span>${right}</button>`;
+const inCity = v => city === 'all' || v.city === city;
+const byLine = (x, y) => String(x.line).localeCompare(String(y.line), 'pl', { numeric: true });
+const timed = () => vehicles.filter(v => inCity(v) && v.delay != null);
+
+function delaysHtml() {
+  const list = timed().filter(v => Math.abs(v.delay) >= 90).sort((x, y) => y.delay - x.delay);
+  const card = v => vehicleCard(v, `<span class="chip ${late(v.delay) ? 'late' : ''}">${v.delay > 0 ? '+' : ''}${Math.round(v.delay / 60)} min</span>`);
+  return back('Opóźnienia') + '<p class="muted">Pojazdy spóźnione lub przed czasem o co najmniej 2 minuty. Na żywo tylko dla Gdańska.</p>' +
+    (list.map(card).join('') || '<p>Teraz nie ma takich pojazdów.</p>');
+}
+
+function brigadesHtml() {
+  const list = vehicles.filter(v => inCity(v) && v.service && v.tripId)
+    .sort((x, y) => byLine(x, y) || String(x.service).localeCompare(String(y.service), 'pl', { numeric: true }));
+  return back('Rozkład brygad') + '<p class="muted">Brygady, które są teraz na trasie. Dotknij, aby zobaczyć wszystkie kursy.</p>' +
+    (list.map(v => vehicleCard(v, '<span>›</span>', 'data-brig="1"')).join('') || '<p>Brak kursujących brygad.</p>');
+}
+
+function statsHtml() {
+  const list = vehicles.filter(inCity), known = timed();
+  const share = n => known.length ? Math.round(n / known.length * 100) + '%' : '–';
+  const box = (value, name) => `<div><b>${value}</b><span class="muted">${name}</span></div>`;
+  const lines = new Map();
+  for (const v of known) { if (!lines.has(v.line)) lines.set(v.line, []); lines.get(v.line).push(v.delay); }
+  const rank = [...lines].map(([line, d]) => ({ line, n: d.length, avg: d.reduce((s, x) => s + x, 0) / d.length }))
+    .sort((x, y) => y.avg - x.avg).slice(0, 10).filter(r => r.avg >= 30);
+  return back('Statystyki') + `<p class="muted">Stan na ${hm(Date.now())}</p><div class="stats">
+    ${box(list.length, 'pojazdów na trasie')}${box(list.filter(v => v.city === 'gda').length, 'w Gdańsku')}${box(list.filter(v => v.city === 'gdy').length, 'w Gdyni')}
+    ${box(share(known.filter(v => Math.abs(v.delay) < 90).length), 'punktualnie')}${box(share(known.filter(v => v.delay >= 90).length), 'spóźnionych')}${box(share(known.filter(v => v.delay <= -90).length), 'przed czasem')}</div>
+    <h3>Najbardziej spóźnione linie (Gdańsk)</h3>${rank.map((r, i) => `<div class="row"><span>${i + 1}. <b class="badge">${esc(r.line)}</b><span class="muted">pojazdów: ${r.n}</span></span><span class="chip ${late(r.avg) ? 'late' : ''}">śr. +${(r.avg / 60).toFixed(1).replace('.', ',')} min</span></div>`).join('') || '<p>Żadna linia nie ma teraz wyraźnych opóźnień.</p>'}`;
+}
 const plainText = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
 
 // Szuka po numerze bocznym, linii, brygadzie, kierunku i modelu.
@@ -384,14 +471,14 @@ function vehicleResults() {
     '<p>Nic nie znaleziono.</p>';
 }
 
-function showVehicle(key) {
+function showVehicle(key, view) {
   const v = vehicles.find(x => x.key === key);
   if (!v) return;
   if (city !== 'all' && v.city !== city) { city = 'all'; save('city', city); }
   if (lineQuery() && lineQuery() !== String(v.line).toUpperCase()) { $('line').value = ''; $('search').hidden = true; }
   showTab('map');
   map.setView([v.lat, v.lon], 16, { animate: false });
-  openVehicle(v);
+  openVehicle(v, view);
 }
 $('find').onclick = () => { closePanel(); drawStops(); showTab('find'); $('vq').focus(); };
 $('page').addEventListener('input', e => { if (e.target.id === 'vq') { vehicleQuery = e.target.value; vehicleResults(); } });
@@ -402,10 +489,10 @@ const pages = {
     <h3>Przystanki</h3>${favStops.map(id => stopById[id]).filter(Boolean).map(stopRow).join('') || '<p class="muted">Dotknij przystanku i dodaj go do ulubionych.</p>'}`,
   times: () => timesPage(),
   msgs: () => '<h2>Komunikaty ZTM Gdańsk</h2><div id="msgs">Ładowanie…</div>',
-  menu: () => `<h2>Menu</h2>
-    <button class="row" data-theme="1"><span>Ciemna mapa</span><span>${dark ? 'tak' : 'nie'}</span></button>
-    <button class="row" data-city="1"><span>Pojazdy na mapie</span><span>${{ all: 'Gdańsk i Gdynia', gda: 'Gdańsk', gdy: 'Gdynia' }[city]}</span></button>
-    <p class="muted">Dane: ZTM w Gdańsku i otwarte dane Gdyni (CC BY). Mapa: OpenStreetMap.</p>`,
+  menu: () => menuHtml(),
+  delays: () => delaysHtml(),
+  brigades: () => brigadesHtml(),
+  stats: () => statsHtml(),
 };
 
 async function showTab(t) {
@@ -429,11 +516,11 @@ $('page').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (tab === 'times') return timesClick(d);
-  if (d.veh) return showVehicle(d.veh);
+  if (d.veh) return showVehicle(d.veh, d.brig ? 'brig' : undefined);
+  if (d.go) { showTab(d.go); $('page').scrollTop = 0; return; }
+  if (d.set) { changeSetting(d.set); return showTab('menu'); }
   if (d.stop && stopById[d.stop]) { const s = stopById[d.stop]; showTab('map'); map.setView([s.lat, s.lon], 16); openStop(s); }
   if (d.line) { closePanel(); showTab('map'); $('search').hidden = false; $('line').value = d.line; map.setZoom(11); draw(); }
-  if (d.theme) { dark = !dark; save('dark', dark); theme(); showTab('menu'); }
-  if (d.city) { city = { all: 'gda', gda: 'gdy', gdy: 'all' }[city]; save('city', city); draw(); showTab('menu'); }
 };
 
 $('filter').onclick = () => { $('search').hidden = !$('search').hidden; if ($('search').hidden) { $('line').value = ''; draw(); } };
@@ -478,6 +565,7 @@ async function init() {
       if (sel && vtab !== 'veh') renderVehicle(false);
       if (selStop) renderStop();
       if (tab === 'find') vehicleResults();
+      if (['delays', 'brigades', 'stats'].includes(tab)) $('page').innerHTML = pages[tab]();
     }
     setTimeout(tick, 15000);
   };

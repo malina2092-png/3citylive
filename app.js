@@ -15,6 +15,7 @@ let vehicles = [], fleet = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
 let showStops = load('showStops', true);
+let awake = load('awake', false), wakeLock = null, wakePending = false;
 let ahead = [];  // przystanki przed wybranym pojazdem
 const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const icons = {
@@ -439,6 +440,20 @@ const tileIcons = {
   stop: '<path d="M6 2h12v12h-5v8h-2v-8H6zm3 3v2h6V5zm0 4v2h6V9z"/>',
 };
 const cityName = () => ({ all: 'Gdańsk i Gdynia', gda: 'Gdańsk', gdy: 'Gdynia' })[city];
+// Blokada wygaszania ekranu; system zdejmuje ją po wyjściu z aplikacji, więc bierzemy ją od nowa.
+async function keepAwake() {
+  if (!('wakeLock' in navigator) || wakePending) return;
+  wakePending = true;
+  try {
+    if (awake && !document.hidden && (!wakeLock || wakeLock.released)) wakeLock = await navigator.wakeLock.request('screen');
+    if (!awake && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { console.error(e); }
+  wakePending = false;
+}
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('click', keepAwake);
+keepAwake();
+
 function menuHtml() {
   const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
   return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje i trolejbusy</p>
@@ -453,6 +468,7 @@ function menuHtml() {
       ${tile('theme', 'Kolory', 'data-set="palette"', PALETTES[palette])}
       ${tile('theme', 'Motyw', 'data-set="theme"', dark ? 'ciemny' : 'jasny')}
       ${tile('stop', 'Przystanki na mapie', 'data-set="stops"', showStops ? 'widoczne' : 'ukryte')}
+      ${tile('time', 'Nie wygaszaj ekranu', 'data-set="awake"', !('wakeLock' in navigator) ? 'niedostępne' : awake ? 'włączone' : 'wyłączone')}
     </div>
     <p class="muted">Dane: ZTM w Gdańsku i otwarte dane Gdyni (CC BY). Mapa: OpenStreetMap.</p>`;
 }
@@ -462,6 +478,7 @@ function changeSetting(k) {
   if (k === 'labels') { labels = { auto: 'line', line: 'full', full: 'auto' }[labels]; save('labels', labels); }
   if (k === 'dep') { depMode = depMode === 'min' ? 'clock' : 'min'; save('depMode', depMode); }
   if (k === 'palette') { const all = Object.keys(PALETTES); palette = all[(all.indexOf(palette) + 1) % all.length]; save('palette', palette); theme(); }
+  if (k === 'awake') { awake = !awake; save('awake', awake); keepAwake(); }
   if (k === 'theme') { dark = !dark; save('dark', dark); theme(); }
   if (k === 'stops') { showStops = !showStops; save('showStops', showStops); drawStops(); }
   // całe Trójmiasto → bieżący widok mapy → moje położenie

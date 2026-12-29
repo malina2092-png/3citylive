@@ -274,16 +274,42 @@ let brigade = [];
 const duration = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 const runKey = run => `${run[0].tripId}|${run[0].departureTime}`;
 
+// Gdynia nie podaje brygad, więc dalsze kursy szacujemy: z pętli wóz, który czeka
+// najdłużej, bierze następny odjazd tej linii (przerwa od 1 do 45 minut).
+function chainRuns(runs, service) {
+  const place = r => (stopById[r.stopId]?.name || String(r.stopId)).replace(/\s+\d{2}$/, '');
+  const all = runs.map(served).filter(r => r.length > 1).sort((x, y) => mins(x[0].departureTime) - mins(y[0].departureTime));
+  const next = new Map(), prev = new Map(), waiting = {};
+  const ends = [...all].sort((x, y) => mins(x.at(-1).arrivalTime) - mins(y.at(-1).arrivalTime));
+  let e = 0;
+  for (const run of all) {
+    const start = mins(run[0].departureTime);
+    for (; e < ends.length && mins(ends[e].at(-1).arrivalTime) <= start - 1; e++) (waiting[place(ends[e].at(-1))] ||= []).push(ends[e]);
+    const queue = waiting[place(run[0])] || [];
+    while (queue.length && start - mins(queue[0].at(-1).arrivalTime) > 45) queue.shift();
+    const before = queue.shift();
+    if (before) { next.set(before, run); prev.set(run, before); }
+  }
+  let run = all.find(r => r[0].busServiceName === service);
+  if (!run) return [];
+  while (prev.has(run)) run = prev.get(run);
+  const chain = [run];
+  while (next.has(run)) chain.push(run = next.get(run));
+  return chain;
+}
+
 function brigadeHtml(v, runs) {
-  brigade = runs.filter(r => r[0].busServiceName === v.service).map(served).filter(r => r.length > 1)
+  const guess = v.city === 'gdy';
+  brigade = guess ? chainRuns(runs, v.service) : runs.filter(r => r[0].busServiceName === v.service).map(served).filter(r => r.length > 1)
     .sort((x, y) => mins(x[0].departureTime) - mins(y[0].departureTime));
   if (!brigade.length) return '<p>Brak rozkładu brygady.</p>';
+  const note = guess ? '<p class="muted"><b>Przewidywane kursy (szacunek).</b> Gdynia nie podaje brygad, więc łączymy kursy z rozkładu. Wóz może zmienić linię lub zjechać do zajezdni.</p>' : '';
   let now = mins('1899-12-30T' + hm(Date.now()));
   if (mins(brigade[0][0].departureTime) - now > 720) now += 1440;
   let next = brigade.findIndex(r => mins(r.at(-1).arrivalTime) >= now);
   if (next < 0) next = brigade.length - 1;
   const point = (time, r, extra = '') => `<div class="end"><time>${clock(time)}</time><i></i><div><b>${esc(stopName(stopById[r.stopId]))}</b>${extra}</div></div>`;
-  return '<button class="primary" data-jump="1">Przenieś do najbliższego kursu ↓</button>' + brigade.map((run, i) => {
+  return note + '<button class="primary" data-jump="1">Przenieś do najbliższego kursu ↓</button>' + brigade.map((run, i) => {
     const start = mins(run[0].departureTime), end = mins(run.at(-1).arrivalTime), key = runKey(run), open = openRuns.has(key);
     const rest = i ? start - mins(brigade[i - 1].at(-1).arrivalTime) : 0;
     const km = lengths[`${v.routeId}|${run[0].tripId}`];
@@ -355,7 +381,7 @@ async function renderVehicle(first) {
     const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${v.date || today()}`);
     if (!stops.length) return put('<p>Ładowanie nazw przystanków…</p>');
     const runs = splitRuns(d.stopTimes || []);
-    put(vtab === 'route' ? routeHtml(v, runs) : v.city === 'gdy' ? '<p>Gdynia nie udostępnia numerów brygad w otwartych danych.</p>' : brigadeHtml(v, runs));
+    put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
     if (vtab === 'brig' && mine === token) fillLengths(v);
   } catch (e) { console.error(e); put('<p>Nie udało się pobrać rozkładu.</p>'); }
 }

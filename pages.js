@@ -224,7 +224,7 @@ async function renderTable(v, put) {
     for (const run of splitRuns(await getTimes(id, date))) run.forEach((r, i) => {
       // ostatni przystanek kursu to przyjazd, nie odjazd
       if (r.stopId === v.stopId && i < run.length - 1 && !r.nonpassenger && !r.virtual)
-        found.push({ t: mins(r.departureTime), line, routeId: id, type: route?.type, run, from: r.stopSequence, date, brigade: r.busServiceName, to: stopName(stopById[run.at(-1).stopId]) });
+        found.push({ t: mins(r.departureTime), line, routeId: id, type: route?.type, run, from: r.stopSequence, date, brigade: id >= 5000000 ? '' : r.busServiceName, to: stopName(stopById[run.at(-1).stopId]) });
     });
     return found;
   }));

@@ -41,6 +41,8 @@ function delayText(s) {
   const m = Math.round(s / 60);
   return m > 0 ? `${m} min opóźnienia` : m < 0 ? `${-m} min przed czasem` : 'punktualnie';
 }
+// Gdynia nie publikuje numerów brygad; jej v.service to wewnętrzny numer kursu.
+const brigadeNo = v => v.city === 'gdy' ? '' : v.service || '';
 const lineQuery = () => $('line').value.trim().toUpperCase();
 
 async function loadVehicles() {
@@ -68,7 +70,7 @@ function draw() {
     if (!v.lat || !v.lon || !view.contains([v.lat, v.lon])) continue;
     if ((q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
     seen.add(v.key);
-    const brigade = v.service?.split('-')[1];
+    const brigade = brigadeNo(v).split('-')[1];
     const html = `<div class="veh ${v.city} ${late(v.delay) ? 'late' : ''} ${sel?.key === v.key ? 'sel' : ''}">
       ${v.dir != null ? `<u style="transform:rotate(${Number(v.dir)}deg)">↑</u>` : ''}${icons[kind(v)]}<b>${esc(v.line)}</b>
       ${full ? `<small>${brigade ? '/' + esc(brigade) : ''}/${esc(v.code)}</small>` : ''}
@@ -341,7 +343,7 @@ async function renderVehicle(first) {
   const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons[kind(v)]} ${esc(v.line)}</span><span>${esc(v.headsign || '')}</span></div>
     <span class="muted">◉ ${age}s temu</span></div>
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
-    <span class="muted">nr ${esc(v.code)}${v.service ? '/' + esc(v.service) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
+    <span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? '/' + esc(brigadeNo(v)) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
   const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; animateBus(); };
   if (vtab === 'veh') put(vehicleHtml(v));
@@ -353,7 +355,7 @@ async function renderVehicle(first) {
     const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${v.date || today()}`);
     if (!stops.length) return put('<p>Ładowanie nazw przystanków…</p>');
     const runs = splitRuns(d.stopTimes || []);
-    put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
+    put(vtab === 'route' ? routeHtml(v, runs) : v.city === 'gdy' ? '<p>Gdynia nie udostępnia numerów brygad w otwartych danych.</p>' : brigadeHtml(v, runs));
     if (vtab === 'brig' && mine === token) fillLengths(v);
   } catch (e) { console.error(e); put('<p>Nie udało się pobrać rozkładu.</p>'); }
 }
@@ -382,7 +384,7 @@ $('content').onclick = e => {
   if (b.dataset.course !== undefined && sel) {
     const v = sel;
     openCourse({ run: brigade[b.dataset.course], line: v.line, type: kind(v) === 'tram' ? 'TRAM' : 'BUS', routeId: v.routeId,
-      date: v.date || today(), brigade: v.service, back: () => openVehicle(vehicles.find(x => x.key === v.key) || v, 'brig') });
+      date: v.date || today(), brigade: brigadeNo(v), back: () => openVehicle(vehicles.find(x => x.key === v.key) || v, 'brig') });
   }
   if (stop && stopById[stop]) focusStop(stopById[stop], time);
 };
@@ -448,7 +450,7 @@ function changeSetting(k) {
 const back = title => `<button class="ghost" data-go="menu">‹ Menu</button><h2 class="big">${title}</h2>`;
 const vehicleCard = (v, right, extra = '') => `<button class="card" data-veh="${esc(v.key)}" ${extra}>
   <span class="badge">${icons[kind(v)]} ${esc(v.line)}</span>
-  <span class="grow">${esc(v.headsign || 'brak kierunku')}<br><span class="muted">nr ${esc(v.code)}${v.service ? ' · brygada ' + esc(v.service) : ''}</span></span>${right}</button>`;
+  <span class="grow">${esc(v.headsign || 'brak kierunku')}<br><span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? ' · brygada ' + esc(brigadeNo(v)) : ''}</span></span>${right}</button>`;
 const inCity = v => city === 'all' || v.city === city;
 const byLine = (x, y) => String(x.line).localeCompare(String(y.line), 'pl', { numeric: true });
 const timed = () => vehicles.filter(v => inCity(v) && v.delay != null);
@@ -461,7 +463,7 @@ function delaysHtml() {
 }
 
 function brigadesHtml() {
-  const list = vehicles.filter(v => inCity(v) && v.service && v.tripId)
+  const list = vehicles.filter(v => inCity(v) && brigadeNo(v) && v.tripId)
     .sort((x, y) => byLine(x, y) || String(x.service).localeCompare(String(y.service), 'pl', { numeric: true }));
   return back('Rozkład brygad') + '<p class="muted">Brygady, które są teraz na trasie. Dotknij, aby zobaczyć wszystkie kursy.</p>' +
     (list.map(v => vehicleCard(v, '<span>›</span>', 'data-brig="1"')).join('') || '<p>Brak kursujących brygad.</p>');
@@ -491,13 +493,13 @@ function vehicleResults() {
   // trafienia w numer i linię idą na górę listy
   const rank = v => plainText(v.code) === q ? 0 : plainText(v.line) === q ? 1 : plainText(v.code).startsWith(q) ? 2 : 3;
   const found = vehicles.filter(v => (q.length < 3 ? plainText(v.code) === q : plainText(v.code).includes(q)) || plainText(v.line) === q ||
-      plainText(`${v.service || ''}|${v.headsign || ''}|${model(fleetOf(v))}`).includes(q))
+      plainText(`${brigadeNo(v)}|${v.headsign || ''}|${model(fleetOf(v))}`).includes(q))
     .sort((x, y) => rank(x) - rank(y) || String(x.line).localeCompare(String(y.line), 'pl', { numeric: true }));
   const running = new Set(vehicles.filter(v => v.city === 'gda').map(v => v.code));
   const idle = q.length < 3 ? [] : Object.entries(fleet).filter(([code, f]) => !running.has(code) && (code.includes(q) || plainText(model(f)).includes(q)));
   box.innerHTML = found.slice(0, 80).map(v => `<button class="card" data-veh="${esc(v.key)}">
       <span class="badge">${icons[kind(v)]} ${esc(v.line)}</span>
-      <span class="grow">${esc(v.headsign || 'brak kierunku')}<br><span class="muted">nr ${esc(v.code)}${v.service ? ' · brygada ' + esc(v.service) : ''}${fleetOf(v) ? '<br>' + esc(model(fleetOf(v))) : ''}</span></span>
+      <span class="grow">${esc(v.headsign || 'brak kierunku')}<br><span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? ' · brygada ' + esc(brigadeNo(v)) : ''}${fleetOf(v) ? '<br>' + esc(model(fleetOf(v))) : ''}</span></span>
       <span class="muted">${v.city === 'gda' ? 'Gdańsk' : 'Gdynia'}</span></button>`).join('') +
     (idle.length ? `<h3>Poza trasą (Gdańsk)</h3>${idle.slice(0, 20).map(([code, f]) => `<div class="row"><span>nr ${esc(code)}<br><span class="muted">${esc(model(f))}</span></span><span class="muted">nie jedzie teraz</span></div>`).join('')}` : '') ||
     '<p>Nic nie znaleziono.</p>';

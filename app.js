@@ -198,12 +198,12 @@ function routeHtml(v, runs) {
     const t = mins(r.departureTime), left = t + d - now;
     return `<button class="row ${passed ? 'past' : ''} ${tag && !passed ? 'target' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
       <i${here ? ' class="bus"' : ''}>${here ? icons[kind(v)] : ''}</i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : ''}</span>
-      <span class="when">${!passed && left >= 0 && left < 30 ? `<b>${left < 1 ? '&lt;1' : left} min</b>` : ''}
+      <span class="when">${!passed && left < 30 && (left >= 0 || tag) ? `<b>${left < 0 ? 'teraz' : (left < 1 ? '&lt;1' : left) + ' min'}</b>` : ''}
       <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
   };
   // ikona pojazdu stoi na kropce przystanku albo jedzie po linii między przystankami
   const stands = at?.atStop && next.length;
-  const where = Math.round(Math.max(.15, Math.min(.85, at?.part ?? .5)) * 100);
+  const where = Math.round(Math.max(.3, Math.min(.7, at?.part ?? .5)) * 100);
   const bus = stands ? '' : `<div class="here"><span style="top:${where}%">${icons[kind(v)]}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
   return '<div class="line">' + (from >= 0 ? row(all[from], true, 'Poprzedni') : '') + bus +
     next.map((r, i) => row(r, false, i ? '' : stands ? 'Tu stoi' : 'Następny', !i && stands)).join('') + '</div>';
@@ -315,7 +315,7 @@ async function renderVehicle(first) {
     <span class="muted">◉ ${age}s temu</span></div>
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${v.service ? '/' + esc(v.service) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
-    <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Rozkład brygadowy']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
+    <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
   const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; };
   if (vtab === 'veh') put(vehicleHtml(v));
   if (!v.routeId || !v.tripId) { if (vtab !== 'veh') put('<p>Ten pojazd nie ma teraz przypisanego kursu.</p>'); return; }

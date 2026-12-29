@@ -7,7 +7,8 @@ const hm = d => new Date(d).toLocaleTimeString('pl-PL', { hour: '2-digit', minut
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
 let favs = load('favs', []), favStops = load('favStops', []), dark = load('dark', true), city = load('city', 'all');
-let labels = load('labels', 'auto'), depMode = load('depMode', 'min'), startAt = load('startAt', null);
+const PALETTES = { mint: 'grafit i mięta', pink: 'czerń i róż', violet: 'fiolet', navy: 'granat i bursztyn' };
+let palette = load('palette', 'mint'), labels = load('labels', 'auto'), depMode = load('depMode', 'min'), startAt = load('startAt', null);
 let vehicles = [], fleet = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
@@ -26,7 +27,10 @@ const map = L.map('map', { zoomControl: false }).setView(startAt?.center || [54.
 if (startAt?.me) map.locate({ setView: true, maxZoom: 15 });
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
 const stopLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
-const theme = () => { document.body.classList.toggle('dark', dark); document.body.classList.toggle('light', !dark); };
+const theme = () => { document.body.classList.toggle('dark', dark); document.body.classList.toggle('light', !dark);
+  for (const p in PALETTES) document.body.classList.toggle('p-' + p, p === palette);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(document.body).getPropertyValue('--bg').trim());
+};
 theme();
 
 const late = s => s != null && s >= 90;
@@ -152,7 +156,7 @@ async function openCourse(c) {
   } catch (e) { console.error(e); }
   if (course !== mine) return;
   routeLayer.clearLayers();
-  L.polyline(line, { color: '#ffb454', weight: 5 }).addTo(routeLayer);
+  L.polyline(line, { className: 'route', weight: 5 }).addTo(routeLayer);
   marks.forEach(m => m && m.addTo(routeLayer));
 }
 
@@ -333,7 +337,7 @@ async function drawShape(v, mine) {
     if (sel?.key !== v.key) return;
     routeLayer.clearLayers();
     const points = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
-    L.polyline(points, { color: '#3b82f6', weight: 5 }).addTo(routeLayer);
+    L.polyline(points, { className: 'route', weight: 5 }).addTo(routeLayer);
     map.panTo([v.lat, v.lon], { animate: false });
     map.panBy([0, map.getSize().y * 0.27], { animate: false });
   } catch (e) { console.error(e); }
@@ -391,6 +395,7 @@ function menuHtml() {
       ${tile('home', 'Start mapy', 'data-set="start"', startAt?.me ? 'moje położenie' : startAt ? 'zapisany widok' : 'całe Trójmiasto')}
       ${tile('label', 'Znaczniki pojazdów', 'data-set="labels"', { auto: 'automatyczne', line: 'sama linia', full: 'pełne' }[labels])}
       ${tile('time', 'Odjazdy', 'data-set="dep"', depMode === 'min' ? 'za ile minut' : 'godzina')}
+      ${tile('theme', 'Kolory', 'data-set="palette"', PALETTES[palette])}
       ${tile('theme', 'Motyw', 'data-set="theme"', dark ? 'ciemny' : 'jasny')}
       ${tile('stop', 'Przystanki na mapie', 'data-set="stops"', showStops ? 'widoczne' : 'ukryte')}
     </div>
@@ -401,6 +406,7 @@ function changeSetting(k) {
   if (k === 'city') { city = { all: 'gda', gda: 'gdy', gdy: 'all' }[city]; save('city', city); }
   if (k === 'labels') { labels = { auto: 'line', line: 'full', full: 'auto' }[labels]; save('labels', labels); }
   if (k === 'dep') { depMode = depMode === 'min' ? 'clock' : 'min'; save('depMode', depMode); }
+  if (k === 'palette') { const all = Object.keys(PALETTES); palette = all[(all.indexOf(palette) + 1) % all.length]; save('palette', palette); theme(); }
   if (k === 'theme') { dark = !dark; save('dark', dark); theme(); }
   if (k === 'stops') { showStops = !showStops; save('showStops', showStops); drawStops(); }
   // całe Trójmiasto → bieżący widok mapy → moje położenie

@@ -206,7 +206,7 @@ async function renderLine(v, put) {
       shape = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
     } catch (e) { console.error(e); }
     if (miniMap !== mini) return;
-    L.polyline(shape, { color: '#22c55e', weight: 5 }).addTo(mini);
+    L.polyline(shape, { className: 'route', weight: 5 }).addTo(mini);
   }
 }
 

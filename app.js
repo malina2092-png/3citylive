@@ -196,19 +196,44 @@ function routeHtml(v, runs) {
   const next = all.slice(from + 1);
   ahead = next.map(r => r.stopId);
   drawStops();
-  const row = (r, passed, tag = '', here = false) => {
+  const row = (r, passed, tag = '', target = false) => {
     const t = mins(r.departureTime), left = t + d - now;
-    return `<button class="row ${passed ? 'past' : ''} ${tag && !passed ? 'target' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
-      <i${here ? ' class="bus"' : ''}>${here ? icons[kind(v)] : ''}</i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : ''}</span>
-      <span class="when">${!passed && left < 30 && (left >= 0 || tag) ? `<b>${left < 0 ? 'teraz' : (left < 1 ? '&lt;1' : left) + ' min'}</b>` : ''}
+    return `<button class="row ${passed ? 'past' : ''} ${target ? 'target' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
+      <i></i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : ''}</span>
+      <span class="when">${!passed && left < 30 && (left >= 0 || target) ? `<b>${left < 0 ? 'teraz' : (left < 1 ? '&lt;1' : left) + ' min'}</b>` : ''}
       <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
   };
-  // ikona pojazdu stoi na kropce przystanku albo jedzie po linii między przystankami
+  // ikona jedzie po linii: 0 = poprzedni przystanek, 1 = następny
   const stands = at?.atStop && next.length;
-  const where = Math.round(Math.max(.3, Math.min(.7, at?.part ?? .5)) * 100);
-  const bus = stands ? '' : `<div class="here"><span style="top:${where}%">${icons[kind(v)]}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
+  const part = !next.length ? 0 : stands || from < 0 ? 1 : at?.part ?? .5;
+  const move = travel(v, from, part, !stands && from >= 0 ? at?.length : 0);
+  const bus = `<div class="here"><span data-to="${move.to}" data-ms="${move.ms}" style="top:${iconTop(move.from)}">${icons[kind(v)]}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
   return '<div class="line">' + (from >= 0 ? row(all[from], true, 'Poprzedni') : '') + bus +
-    next.map((r, i) => row(r, false, i ? '' : stands ? 'Tu stoi' : 'Następny', !i && stands)).join('') + '</div>';
+    next.map((r, i) => row(r, false, i || stands ? '' : 'Następny', !i)).join('') + '</div>';
+}
+
+// Między odczytami GPS ikona posuwa się dalej w tempie pojazdu, nie cofając się.
+const motion = {};
+const iconTop = p => `${Math.round(p * 114 - 25)}px`;
+function travel(v, segment, part, length) {
+  const old = motion[v.key], now = Date.now();
+  let start = part;
+  if (old) start = old.segment === segment ? old.from + (old.to - old.from) * Math.min(1, (now - old.t0) / old.ms) : 0;
+  let to = part;
+  // na najbliższe 15 s, ale bez „dojechania” przed potwierdzeniem z GPS
+  if (length && v.speed > 3) to = Math.max(part, Math.min(.9, part + v.speed / 3.6 * 15 / length));
+  to = Math.max(to, start);
+  const ms = length ? 15000 : 1500;
+  motion[v.key] = { segment, from: start, to, t0: now, ms };
+  return { from: start, to, ms };
+}
+
+function animateBus() {
+  const el = $('content').querySelector('.here span[data-to]');
+  if (!el) return;
+  el.getBoundingClientRect();  // najpierw pozycja początkowa, potem ruch
+  el.style.transition = `top ${Number(el.dataset.ms)}ms linear`;
+  el.style.top = iconTop(Number(el.dataset.to));
 }
 
 // Zwraca indeks ostatnio miniętego przystanku na podstawie pozycji pojazdu.
@@ -227,7 +252,7 @@ function locate(v, points, times, now) {
   const best = segments.filter(s => s.dist <= min + 60).sort((x, y) => Math.abs(times[x.i + 1] - now) - Math.abs(times[y.i + 1] - now))[0];
   if (best.b < 40) return { from: best.i, atStop: true };
   if (best.a < 40) return { from: best.i - 1, atStop: true };
-  return { from: best.i, part: best.a / (best.a + best.b || 1) };
+  return { from: best.i, part: best.a / (best.a + best.b || 1), length: best.a + best.b };
 }
 
 // Przesuwa mapę na przystanek i pokazuje dymek nad panelem.
@@ -318,7 +343,7 @@ async function renderVehicle(first) {
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${v.service ? '/' + esc(v.service) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
-  const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; };
+  const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; animateBus(); };
   if (vtab === 'veh') put(vehicleHtml(v));
   if (!v.routeId || !v.tripId) { if (vtab !== 'veh') put('<p>Ten pojazd nie ma teraz przypisanego kursu.</p>'); return; }
   if (first) drawShape(v, mine);

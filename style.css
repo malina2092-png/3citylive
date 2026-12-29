@@ -205,3 +205,6 @@ body.light.p-green{--bg:#f6f7f9;--card:#fff;--raised:#e9ebf0;--line:#dde0e6;--ed
 .p-green #bar #close{background:var(--pop)!important}
 .p-green .chip{background:#0f7a1c}.p-green .chip.late{background:#c2553a}
 .p-green .veh:not(.late):not(.gdy),.p-green .veh em{background:#0f8a22}
+/* ruch ikony między przystankami */
+.line .here{height:64px}
+.line .here span{transition:none;animation:pulse 2s infinite}

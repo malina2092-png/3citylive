@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const api = async path => { const r = await fetch('api/' + path); if (!r.ok) throw new Error(r.status); return r.json(); };
+const api = async path => { const r = await fetch('api/' + path, { signal: AbortSignal.timeout?.(20000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const hm = d => new Date(d).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Warsaw' });
@@ -601,16 +601,25 @@ async function loadStops() {
 async function init() {
   loadStops();
   api('gda-fleet').then(d => { fleet = Object.fromEntries(d.results.map(v => [String(v.vehicleCode), v])); draw(); }).catch(console.error);
+  let timer, busy = false;
   const tick = async () => {
-    if (!document.hidden) {
+    if (busy) return;
+    busy = true;
+    clearTimeout(timer);
+    if (!document.hidden) try {
       await loadVehicles().catch(console.error);
       if (sel && vtab !== 'veh') renderVehicle(false);
       if (selStop) renderStop();
       if (tab === 'find') vehicleResults();
       if (['delays', 'brigades', 'stats'].includes(tab)) $('page').innerHTML = pages[tab]();
-    }
-    setTimeout(tick, 15000);
+    } catch (e) { console.error(e); }
+    busy = false;
+    timer = setTimeout(tick, 15000);
   };
   tick();
+  // po powrocie do aplikacji świeże dane od razu, bez czekania na zegar
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  addEventListener('pageshow', e => { if (e.persisted) tick(); });
+  addEventListener('online', tick);
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

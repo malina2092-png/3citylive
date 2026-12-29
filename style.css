@@ -198,3 +198,10 @@ h2.big{font-size:24px;margin:8px 0 2px}
 .line .row i.bus{left:-3px;width:28px;height:28px;margin-top:-14px;border-radius:9px;font-size:17px}
 #bar{padding:6px 14px 7px}
 #bar button,#close{height:36px;border-radius:12px;font-size:18px}
+/* czerń, zieleń i malinowe przyciski */
+body.p-green{--bg:#141414;--card:#1f1f1f;--raised:#2b2b2b;--line:#2e2e2e;--edge:#454545;--dim:#555;--pop:#0f8a22;--on-pop:#fff;--hi:#35c24a;--accent:#35c24a;--note:#14281a;--fg:#e6e6e6;--muted:#9a9a9a}
+body.light.p-green{--bg:#f6f7f9;--card:#fff;--raised:#e9ebf0;--line:#dde0e6;--edge:#c3c8d2;--dim:#a3a9b5;--fg:#17191d;--muted:#5d636e;--note:#fff;--hi:#0b6e1a;--accent:#0b6e1a}
+.p-green #bar button{background:#a3003f!important;color:#fff}
+.p-green #bar #close{background:var(--pop)!important}
+.p-green .chip{background:#0f7a1c}.p-green .chip.late{background:#c2553a}
+.p-green .veh:not(.late):not(.gdy),.p-green .veh em{background:#0f8a22}

@@ -7,8 +7,10 @@ const hm = d => new Date(d).toLocaleTimeString('pl-PL', { hour: '2-digit', minut
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
 let favs = load('favs', []), favStops = load('favStops', []), dark = load('dark', true), city = load('city', 'all');
-const PALETTES = { mint: 'grafit i mięta', pink: 'czerń i róż', violet: 'fiolet', navy: 'granat i bursztyn' };
-let palette = load('palette', 'mint'), labels = load('labels', 'auto'), depMode = load('depMode', 'min'), startAt = load('startAt', null);
+const PALETTES = { green: 'czerń i zieleń', mint: 'grafit i mięta', pink: 'czerń i róż', violet: 'fiolet', navy: 'granat i bursztyn' };
+// nowy zestaw włączamy raz także tym, którzy mieli już wybrany inny
+if (!load('greenSeen', false)) { save('palette', 'green'); save('greenSeen', true); }
+let palette = load('palette', 'green'), labels = load('labels', 'auto'), depMode = load('depMode', 'min'), startAt = load('startAt', null);
 let vehicles = [], fleet = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();

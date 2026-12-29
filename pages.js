@@ -189,7 +189,7 @@ async function renderLine(v, put) {
   const first = dir.stops[0].min;
   const label = d => `${name(d.variants[0].run.at(-1).stopId)} (od: ${name(d.variants[0].run[0].stopId)})`;
   const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map((d, i) => `<option value="${i}" ${d === dir ? 'selected' : ''}>${label(d)}</option>`).join('')}</select></label>
-    <div id="mini"></div><p class="muted">Wszystkie warianty trasy razem.</p><div class="line">${dir.stops.map((x, i) => `<div class="row"><span class="off">${x.min - first} min</span><i>${i + 1}</i>
+    <div id="mini"></div><p class="muted">Wszystkie warianty trasy razem.</p><div class="line">${dir.stops.map((x, i) => `<div class="row"><span class="off">${x.min - first} min</span><i></i>
       <span class="grow">${name(x.id)}${x.count < dir.total ? '<small class="some">tylko część kursów</small>' : ''}</span>
       <button data-table="${Number(x.id)}" data-only="${Number(route.ids[0])}">Rozkład</button><button data-live="${Number(x.id)}">Odjazdy</button></div>`).join('')}</div>`);
   if (!ok) return;

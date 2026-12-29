@@ -61,7 +61,7 @@ function parse(buf) {
   const files = unzip(buf);
   const db = { routes: new Map(), stops: new Map(), trips: new Map(), shapes: new Map(), calendar: [], exceptions: [], patterns: new Map() };
   csv(files, 'routes.txt', r => db.routes.set(r.route_id, { id: OFFSET + Number(r.route_id), line: r.route_short_name, name: r.route_long_name || '', type: kind(r.route_type), city: 'gdy' }));
-  csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: s.stop_name, code: s.stop_code && !String(s.stop_name).endsWith(s.stop_code) ? s.stop_code : '', lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
+  csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: s.stop_name, code: '', /* stop_code (np. 15.15) to numer wewnętrzny, nie pokazujemy go */ lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
   csv(files, 'trips.txt', t => db.trips.set(t.trip_id, { route: t.route_id, service: t.service_id, headsign: t.trip_headsign || '', shape: t.shape_id, brigade: t.block_id || t.trip_id, direction: t.direction_id, times: [] }));
   csv(files, 'stop_times.txt', r => db.trips.get(r.trip_id)?.times.push([r.stop_id, Number(r.stop_sequence), minutes(r.arrival_time), minutes(r.departure_time), r.pickup_type === '3' || r.drop_off_type === '3']));
   csv(files, 'calendar.txt', c => db.calendar.push(c));

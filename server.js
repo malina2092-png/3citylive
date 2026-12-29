@@ -168,3 +168,5 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
 });
+
+gdynia.load().catch(e => console.log('DIAG', e.message));

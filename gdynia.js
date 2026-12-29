@@ -83,6 +83,11 @@ function parse(buf) {
   db.variants = new Map([...db.patterns.values()].map(p => [p.id, p.trip]));
   db.patterns.clear();
   if (!db.trips.size || !db.stops.size) throw new Error('pusty rozkład GTFS');
+  console.log('DIAG pliki', Object.keys(files).join(' '));
+  const r160 = [...db.routes].find(([, r]) => r.line === '160')?.[0], sample = [];
+  csv(files, 'trips.txt', t => { if (t.route_id === r160 && sample.length < 12) sample.push(t); });
+  console.log('DIAG trips', JSON.stringify(sample));
+  fetch(BASE + 'gdynia-vehiclePositions').then(r => r.json()).then(d => console.log('DIAG poz', JSON.stringify((d.entity || []).slice(0, 3)))).catch(e => console.log('DIAG', e.message));
   console.log('Gdynia GTFS: linie', db.routes.size, 'przystanki', db.stops.size, 'kursy', db.trips.size);
   return db;
 }

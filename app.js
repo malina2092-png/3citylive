@@ -562,8 +562,7 @@ $('page').addEventListener('input', e => { if (e.target.id === 'vq') { vehicleQu
 
 const pages = {
   find: () => `<h2>Szukaj pojazdu</h2><input id="vq" type="search" placeholder="np. 2001, N4, Pesa" value="${esc(vehicleQuery)}"><div id="vr"></div>`,
-  favs: () => `<h2>Ulubione</h2><h3>Linie</h3>${favs.map(l => `<button class="row" data-line="${esc(l)}"><span><b class="badge">${esc(l)}</b></span><span>›</span></button>`).join('') || '<p class="muted">Otwórz filtr na mapie, wpisz linię i dotknij ☆.</p>'}
-    <h3>Przystanki</h3>${favStops.map(id => stopById[id]).filter(Boolean).map(stopRow).join('') || '<p class="muted">Dotknij przystanku i dodaj go do ulubionych.</p>'}`,
+  favs: () => favsHtml(),
   times: () => timesPage(),
   msgs: () => '<h2>Komunikaty ZTM Gdańsk</h2><div id="msgs">Ładowanie…</div>',
   menu: () => menuHtml(),
@@ -580,6 +579,7 @@ async function showTab(t) {
   $('page').innerHTML = pages[t]();
   if (t === 'times') return renderTimes();
   if (t === 'find') return vehicleResults();
+  if (t === 'favs') return groupResults();
   if (t !== 'msgs') return;
   try {
     const d = await api('gda-messages');
@@ -593,6 +593,7 @@ $('page').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (tab === 'times') return timesClick(d);
+  if (d.f) return favClick(d);
   if (d.veh) return showVehicle(d.veh, d.brig ? 'brig' : undefined);
   if (d.go) { showTab(d.go); $('page').scrollTop = 0; return; }
   if (d.set) { changeSetting(d.set); return showTab('menu'); }
@@ -623,7 +624,7 @@ function setStops(list) {
   stopById = Object.fromEntries(list.map(x => [x.stopId, x]));
   stops = list.filter(x => !x.hidden && x.lat && x.lon);
   drawStops();
-  if (tab === 'favs') showTab('favs');
+  if (tab === 'favs') renderFavs();
   if (sel && vtab !== 'veh') renderVehicle(false);
 }
 
@@ -656,6 +657,7 @@ async function init() {
       if (sel && vtab !== 'veh') renderVehicle(false);
       if (selStop) renderStop();
       if (tab === 'find') vehicleResults();
+      if (tab === 'favs' && !draft) renderFavs();
       if (['delays', 'brigades', 'stats'].includes(tab)) $('page').innerHTML = pages[tab]();
     } catch (e) { console.error(e); }
     busy = false;

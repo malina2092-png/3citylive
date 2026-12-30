@@ -208,3 +208,28 @@ body.light.p-green{--bg:#f6f7f9;--card:#fff;--raised:#e9ebf0;--line:#dde0e6;--ed
 /* ruch ikony między przystankami */
 .line .here{height:64px}
 .line .here span{transition:none;animation:pulse 2s infinite}
+/* grupy ulubionych */
+.gbar,.ghead,.gman{display:flex;align-items:center;gap:8px}
+.gbar{margin:4px 0 12px}.gbar span{flex:1;font-weight:700}
+.gbar button,.ghead button,.gman button,.gopts button{background:var(--raised);color:inherit;border-radius:10px;padding:9px 12px}
+button.gadd,.gbar button.gadd,.ghead button.gadd,.gman button.gadd{background:var(--pop);color:var(--on-pop);font-weight:700}
+.group{background:var(--card);border-radius:16px;padding:8px 10px;margin-bottom:10px}
+.editor{border:2px solid var(--pop)}
+.editor>input{margin-top:8px}
+.ghead .gname{flex:1;display:flex;gap:6px;text-align:left;background:none;font-weight:700;padding:8px 2px}
+.ghead .chev{margin-left:auto}
+.gopts{display:flex;gap:8px;justify-content:flex-end;margin:4px 0}
+.fitem{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;color:inherit;border-radius:0;border-top:1px solid var(--line);padding:10px 2px}
+.fitem .grow{flex:1;min-width:0}
+.fitem small{display:block}.fitem b+small.muted{display:block}
+.fitem .fstate{display:block}.fitem .fstate small{display:inline}
+.fitem .fi{width:36px;height:36px;border-radius:11px;background:var(--pop);color:var(--on-pop);display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
+.fitem.idle .fi{background:var(--raised);color:var(--muted)}
+.fitem:disabled{opacity:.5}
+.fx{background:var(--raised);color:inherit;border-radius:10px;padding:8px 12px}
+.gswitch{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;color:inherit;padding:10px 2px}
+.gswitch i{width:42px;height:24px;border-radius:12px;background:var(--raised);position:relative}
+.gswitch i::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#ddd}
+.gswitch i.on{background:var(--pop)}.gswitch i.on::after{left:20px}
+.gman input{flex:1}
+.editor .tabs button{font-size:13px;padding-left:2px;padding-right:2px;white-space:nowrap}

@@ -270,3 +270,143 @@ $('page').addEventListener('input', e => {
 
 getRoutes().catch(console.error);
 init();
+
+// ---------- grupy ulubionych ----------
+let groups = load('groups', []), draft = null, groupMenu = null, starOpen = load('starOpen', true);
+const saveGroups = () => save('groups', groups);
+const KINDS = [['stop', 'Przystanki'], ['line', 'Linie'], ['veh', 'Pojazdy']];
+const itemKey = i => i.t === 'stop' ? 'stop:' + i.id : i.t === 'line' ? 'line:' + i.line : `veh:${i.city}:${i.code}`;
+const cityLabel = c => c === 'gdy' ? 'Gdynia' : 'Gdańsk';
+
+// Wiersz pozycji w grupie; w edytorze zamiast przejścia jest przycisk usuwania.
+function favRow(i, edit) {
+  let icon = icons.bus, title = '', sub = '', go = '', state = '';
+  if (i.t === 'stop') {
+    const s = stopById[i.id];
+    icon = icons.timetable; title = s ? stopName(s) : 'Przystanek'; sub = 'Przystanek · ' + cityLabel(i.id >= 5000000 ? 'gdy' : 'gda'); go = `data-stop="${Number(i.id)}"`;
+  } else if (i.t === 'line') {
+    const n = vehicles.filter(v => String(v.line).toUpperCase() === i.line).length;
+    title = 'Linia ' + i.line; sub = n ? `na trasie: ${n}` : 'teraz nie jedzie'; go = `data-line="${esc(i.line)}"`;
+  } else {
+    const v = vehicles.find(x => x.city === i.city && x.code === i.code), f = i.city === 'gda' ? fleet[i.code] : null;
+    if (v) { icon = icons[kind(v)]; go = `data-veh="${esc(v.key)}"`; state = `<b>${esc(v.line)}</b>${brigadeNo(v) ? '<small>/' + esc(brigadeNo(v)) + '</small>' : ''} ${esc(v.headsign || '')}`; }
+    title = '#' + i.code; sub = [cityLabel(i.city), f ? `${f.brand} ${f.model}` : ''].filter(Boolean).join(' · ');
+    if (!v) state = '<span class="muted">nie jedzie teraz</span>';
+  }
+  const body = `<span class="fi">${icon}</span><span class="grow"><b>${esc(title)}</b>${state ? `<span class="fstate">${state}</span>` : ''}<small class="muted">${esc(sub)}</small></span>`;
+  return edit ? `<div class="fitem">${body}<button class="fx" data-f="drop" data-key="${esc(itemKey(i))}" aria-label="Usuń">✕</button></div>`
+    : `<button class="fitem ${go ? '' : 'idle'}" ${go}>${body}<span class="muted">${go ? '›' : ''}</span></button>`;
+}
+
+function groupCard(g) {
+  const star = g.id === 'star', open = star ? starOpen : g.open;
+  return `<div class="group"><div class="ghead"><button class="gname" data-f="toggle" data-id="${esc(g.id)}">${star ? '★ ' : ''}${esc(g.name)} <span class="muted">(${g.items.length})</span><span class="chev">${open ? '▴' : '▾'}</span></button>
+    ${star ? '' : `<button class="gmore" data-f="menu" data-id="${esc(g.id)}" aria-label="Opcje grupy">⋮</button>`}</div>
+    ${groupMenu === g.id ? `<div class="gopts"><button data-f="edit" data-id="${esc(g.id)}">Edytuj</button><button data-f="delete" data-id="${esc(g.id)}">Usuń grupę</button></div>` : ''}
+    ${open ? g.items.map(i => favRow(i)).join('') || '<p class="muted">Grupa jest pusta.</p>' : ''}</div>`;
+}
+
+function favsHtml() {
+  // to, co oznaczone gwiazdką na mapie i przystankach
+  const starred = [...favStops.map(id => ({ t: 'stop', id })), ...favs.map(line => ({ t: 'line', line }))];
+  return `<h2 class="big">Ulubione</h2><div class="gbar"><span>Grupy ulubionych</span>
+    <button data-f="fold" aria-label="Zwiń lub rozwiń wszystkie">⇅</button><button class="gadd" data-f="new">+ Utwórz</button></div>
+    ${draft ? editorHtml() : ''}
+    ${starred.length ? groupCard({ id: 'star', name: 'Z gwiazdką', items: starred }) : ''}
+    ${groups.filter(g => g.id !== draft?.id).map(groupCard).join('')}
+    ${!draft && !groups.length ? '<p class="muted">Utwórz grupę i dodaj do niej przystanki, linie albo pojazdy, np. „Do pracy”.</p>' : ''}`;
+}
+
+function editorHtml() {
+  const d = draft, count = t => d.items.filter(i => i.t === t).length;
+  const search = { stop: 'Nazwa przystanku', line: 'Numer linii', veh: 'Numer taborowy, linia lub model' }[d.tab];
+  return `<div class="group editor"><div class="ghead"><b class="grow">${d.id ? 'Edytuj grupę' : 'Utwórz grupę'}</b>
+    <button data-f="cancel" aria-label="Anuluj">✕</button><button class="gadd" data-f="save" aria-label="Zapisz">✓</button></div>
+    <input id="gname" maxlength="40" placeholder="Nazwa grupy" value="${esc(d.name)}">
+    <div class="tabs">${KINDS.map(([k, n]) => `<button class="${d.tab === k ? 'on' : ''}" data-f="tab" data-id="${k}">${n} (${count(k)})</button>`).join('')}</div>
+    <input id="gq" type="search" placeholder="${search}" value="${esc(d.q)}" ${d.tab === 'veh' && d.numeric ? 'inputmode="numeric"' : ''}>
+    <div id="gres"></div>
+    ${d.tab === 'veh' ? `<button class="gswitch" data-f="numeric">Klawiatura numeryczna <i class="${d.numeric ? 'on' : ''}"></i></button>
+      <h3>Dodaj pojazd ręcznie</h3><div class="tabs">${['gda', 'gdy'].map(c => `<button class="${d.city === c ? 'on' : ''}" data-f="city" data-id="${c}">${cityLabel(c)}</button>`).join('')}</div>
+      <div class="gman"><input id="gnum" inputmode="numeric" maxlength="6" placeholder="Nr taborowy" value="${esc(d.num)}"><button class="gadd" data-f="manual">Dodaj</button></div>` : ''}
+    <h3>W grupie</h3>${d.items.filter(i => i.t === d.tab).map(i => favRow(i, true)).join('') || '<p class="muted">Jeszcze nic.</p>'}</div>`;
+}
+
+// Podpowiedzi pod polem wyszukiwania w edytorze.
+async function groupResults() {
+  const d = draft, box = $('gres');
+  if (!d || !box) return;
+  const q = plainText(d.q.trim()), has = new Set(d.items.map(itemKey));
+  if (!q) { box.innerHTML = ''; return; }
+  let found = [];
+  if (d.tab === 'stop') {
+    found = q.length < 2 ? [] : stops.filter(s => plainText(stopName(s)).includes(q)).map(s => [{ t: 'stop', id: s.stopId }, stopName(s), cityLabel(s.stopId >= 5000000 ? 'gdy' : 'gda')]);
+  } else if (d.tab === 'line') {
+    let list;
+    try { list = await getRoutes(); } catch (e) { console.error(e); box.innerHTML = '<p>Nie udało się pobrać listy linii.</p>'; return; }
+    if (draft !== d || d.tab !== 'line' || $('gres') !== box || plainText(d.q.trim()) !== q) return;
+    found = [...new Set(list.map(r => String(r.line).toUpperCase()))].filter(l => plainText(l).startsWith(q)).map(l => [{ t: 'line', line: l }, 'Linia ' + l, '']);
+  } else {
+    const running = vehicles.filter(v => plainText(v.code).includes(q) || plainText(v.line) === q || plainText(fleetOf(v) ? `${fleetOf(v).brand} ${fleetOf(v).model}` : '').includes(q));
+    const seen = new Set(vehicles.filter(v => v.city === 'gda').map(v => v.code));
+    found = running.map(v => [{ t: 'veh', city: v.city, code: v.code }, '#' + v.code, `${cityLabel(v.city)} · linia ${v.line}`])
+      .concat(Object.entries(fleet).filter(([code, f]) => !seen.has(code) && (code.includes(q) || plainText(`${f.brand} ${f.model}`).includes(q)))
+        .map(([code, f]) => [{ t: 'veh', city: 'gda', code }, '#' + code, `Gdańsk · ${f.brand} ${f.model}`]));
+  }
+  d.found = found.slice(0, 15).map(x => x[0]);
+  box.innerHTML = found.slice(0, 15).map(([i, title, sub], n) => `<button class="fitem" data-f="add" data-id="${n}" ${has.has(itemKey(i)) ? 'disabled' : ''}>
+    <span class="grow"><b>${esc(title)}</b> <small class="muted">${esc(sub)}</small></span><span>${has.has(itemKey(i)) ? '✓' : '+'}</span></button>`).join('') || '<p class="muted">Nic nie znaleziono.</p>';
+}
+
+// Odświeża zakładkę bez gubienia miejsca na liście.
+function renderFavs() {
+  if (tab !== 'favs') return;
+  const y = $('page').scrollTop;
+  $('page').innerHTML = favsHtml();
+  $('page').scrollTop = y;
+  groupResults();
+}
+
+function addItem(i) {
+  if (i && !draft.items.some(x => itemKey(x) === itemKey(i))) draft.items.push(i);
+}
+
+function favClick({ f, id, key }) {
+  const d = draft, g = groups.find(x => x.id === id);
+  const edit = from => ({ id: from?.id || '', name: from?.name || '', items: from ? [...from.items] : [], tab: from?.items[0]?.t || 'stop', q: '', num: '', city: 'gda', numeric: false });
+  if (f === 'new' && !d) draft = edit();
+  if (f === 'edit' && g) { draft = edit(g); groupMenu = null; }
+  if (f === 'cancel') draft = null;
+  if (f === 'menu') groupMenu = groupMenu === id ? null : id;
+  if (f === 'toggle') {
+    if (id === 'star') save('starOpen', starOpen = !starOpen);
+    else if (g) { g.open = !g.open; saveGroups(); }
+  }
+  if (f === 'fold') {
+    const open = !(starOpen || groups.some(x => x.open));
+    save('starOpen', starOpen = open);
+    groups.forEach(x => x.open = open); saveGroups();
+  }
+  if (f === 'delete' && g && confirm(`Usunąć grupę „${g.name}”?`)) { groups = groups.filter(x => x !== g); groupMenu = null; saveGroups(); }
+  if (d) {
+    if (f === 'tab') { d.tab = id; d.q = ''; }
+    if (f === 'city') d.city = id;
+    if (f === 'numeric') d.numeric = !d.numeric;
+    if (f === 'add') addItem(d.found?.[id]);
+    if (f === 'drop') d.items = d.items.filter(i => itemKey(i) !== key);
+    if (f === 'manual' && /^\d{1,6}$/.test(d.num.trim())) { addItem({ t: 'veh', city: d.city, code: d.num.trim() }); d.num = ''; }
+    if (f === 'save') {
+      const saved = { id: d.id || 'g' + Date.now(), name: d.name.trim() || `Grupa ${groups.length + 1}`, items: d.items, open: true };
+      groups = d.id ? groups.map(x => x.id === d.id ? saved : x) : [...groups, saved];
+      saveGroups(); draft = null;
+    }
+  }
+  renderFavs();
+}
+
+$('page').addEventListener('input', e => {
+  if (!draft) return;
+  if (e.target.id === 'gname') draft.name = e.target.value;
+  if (e.target.id === 'gnum') draft.num = e.target.value;
+  if (e.target.id === 'gq') { draft.q = e.target.value; groupResults(); }
+});

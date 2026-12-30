@@ -309,7 +309,11 @@ function groupCard(g) {
 function favsHtml() {
   // to, co oznaczone gwiazdką na mapie i przystankach
   const starred = [...favStops.map(id => ({ t: 'stop', id })), ...favs.map(line => ({ t: 'line', line }))];
-  return `<h2 class="big">Ulubione</h2><div class="gbar"><span>Grupy ulubionych</span>
+  // jadące teraz na górze
+  const running = x => vehicles.some(v => v.city === x.city && v.code === x.code);
+  const mine = [...favVehs].sort((a, b) => running(b) - running(a)).map(x => ({ t: 'veh', ...x }));
+  return `<h2 class="big">Ulubione</h2><div class="group"><div class="ghead"><b class="grow">★ Ulubione pojazdy <span class="muted">(${mine.length})</span></b></div>
+    ${mine.map(i => favRow(i)).join('') || '<p class="muted">Dotknij pojazdu na mapie i wybierz „Dodaj pojazd do ulubionych”.</p>'}</div><div class="gbar"><span>Grupy ulubionych</span>
     <button data-f="fold" aria-label="Zwiń lub rozwiń wszystkie">⇅</button><button class="gadd" data-f="new">+ Utwórz</button></div>
     ${draft ? editorHtml() : ''}
     ${starred.length ? groupCard({ id: 'star', name: 'Z gwiazdką', items: starred }) : ''}

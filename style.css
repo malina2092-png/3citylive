@@ -233,3 +233,5 @@ button.gadd,.gbar button.gadd,.ghead button.gadd,.gman button.gadd{background:va
 .gswitch i.on{background:var(--pop)}.gswitch i.on::after{left:20px}
 .gman input{flex:1}
 .editor .tabs button{font-size:13px;padding-left:2px;padding-right:2px;white-space:nowrap}
+.favveh{display:block;width:100%;background:var(--raised);color:inherit;border-radius:10px;padding:7px;font-size:14px;margin:2px 0}
+.favveh.on{background:var(--pop);color:var(--on-pop);font-weight:700}

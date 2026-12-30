@@ -6,6 +6,8 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 const hm = d => new Date(d).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Warsaw' });
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
+let favVehs = load('favVehs', []);
+const isFavVeh = v => favVehs.some(x => x.city === v.city && x.code === v.code);
 let favs = load('favs', []), favStops = load('favStops', []), dark = load('dark', true), city = load('city', 'all');
 const PALETTES = { green: 'czerń i zieleń', mint: 'grafit i mięta', pink: 'czerń i róż', violet: 'fiolet', navy: 'granat i bursztyn' };
 // nowy zestaw włączamy raz także tym, którzy mieli już wybrany inny
@@ -371,6 +373,7 @@ async function renderVehicle(first) {
     <span class="muted">◉ ${age}s temu</span></div>
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? '/' + esc(brigadeNo(v)) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
+    <button class="favveh ${isFavVeh(v) ? 'on' : ''}" data-favveh="1">${isFavVeh(v) ? '★ Pojazd w ulubionych' : '☆ Dodaj pojazd do ulubionych'}</button>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
   const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; animateBus(); };
   if (vtab === 'veh') put(vehicleHtml(v));
@@ -403,6 +406,11 @@ $('content').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const { vtab: t, stop, time, more, jump, back } = b.dataset;
   if (t) { vtab = t; renderVehicle(false); }
+  if (b.dataset.favveh && sel) {
+    const v = sel;
+    favVehs = isFavVeh(v) ? favVehs.filter(x => !(x.city === v.city && x.code === v.code)) : [...favVehs, { city: v.city, code: v.code }];
+    save('favVehs', favVehs); renderVehicle(false);
+  }
   if (back && course) { const go = course.back; closePanel(); drawStops(); go?.(); }
   const nextTrip = jump && $('content').querySelector('.trip.next');
   // przewijamy tuż pod nieruchomy nagłówek

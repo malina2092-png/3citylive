@@ -36,6 +36,21 @@ function slimStops(data) {
   return [...byId.values()];
 }
 
+const near = (a, b) => Math.abs(a.lat - b.lat) < 0.003 && Math.abs(a.lon - b.lon) < 0.005;
+
+// Na gdyńskim przystanku mogą stawać też linie ZTM, więc łączymy oba źródła odjazdów.
+async function gdyDepartures(stopId) {
+  const [a, b] = await Promise.allSettled([gdynia.departures(stopId),
+    get('https://ckan2.multimediagdansk.pl/departures?stopId=' + (stopId - gdynia.OFFSET), 15)]);
+  const own = a.status === 'fulfilled' ? a.value.departures : [];
+  const other = b.status === 'fulfilled' ? JSON.parse(b.value).departures || [] : [];
+  if (a.status === 'rejected' && !other.length) throw a.reason;
+  const key = x => x.routeShortName + '|' + Math.round(new Date(x.theoreticalTime || x.estimatedTime) / 60000);
+  const seen = new Set(own.map(key));
+  return { departures: [...own, ...other.filter(x => !seen.has(key(x)))]
+    .sort((x, y) => new Date(x.estimatedTime) - new Date(y.estimatedTime)).slice(0, 20) };
+}
+
 // Główna lista plus lista słupków używanych dziś w Gdańsku (uzupełnia braki).
 async function allStops() {
   const results = await Promise.allSettled([
@@ -49,7 +64,14 @@ async function allStops() {
   let partial = false;
   try {
     const db = await Promise.race([gdynia.load(), new Promise(ok => setTimeout(ok, 1500))]);
-    if (db) for (const s of db.stops.values()) byId.set(s.stopId, s);
+    if (db) {
+      for (const s of db.stops.values()) byId.set(s.stopId, s);
+      // Lista ZTM powtarza gdyńskie słupki pod tym samym numerem. Zostają ukryte (dla nazw w rozkładach ZTM).
+      for (const s of db.stops.values()) {
+        const id = s.stopId - gdynia.OFFSET, copy = byId.get(id);
+        if (copy && near(copy, s)) byId.set(id, { ...s, stopId: id, hidden: true, same: s.stopId });
+      }
+    }
     else partial = true;
   } catch (e) { partial = true; console.error('przystanki Gdyni', e.message); }
   console.log('przystanki po połączeniu:', byId.size, 'na żądanie:', [...byId.values()].filter(s => s.onDemand).length, partial ? '(bez Gdyni)' : '');
@@ -116,7 +138,7 @@ async function combined(name, q) {
       ? { routes: [...gda.routes || [], ...gdy?.routes.values() || []] }
       : { ...gda, ...gdy?.stopLines });
   }
-  if (name === 'gda-departures' && big('stopId')) return JSON.stringify(await gdynia.departures(Number(q('stopId'))));
+  if (name === 'gda-departures' && big('stopId')) return JSON.stringify(await gdyDepartures(Number(q('stopId'))));
   if (name === 'gda-stoptimes' && big('routeId') && /^\d{4}-\d\d-\d\d$/.test(q('date'))) return JSON.stringify(await gdynia.stopTimes(Number(q('routeId')), q('date')));
   if (name === 'gda-shape' && big('routeId')) return JSON.stringify(await gdynia.shape(Number(q('tripId'))));
   return null;
@@ -168,18 +190,3 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
 });
-
-// DIAG (tymczasowe)
-gdynia.load().then(async db => {
-  const list = JSON.parse(await allStops()).stops;
-  console.log('DIAG zeliwna', JSON.stringify(list.filter(s => /eliwna/i.test(s.name))));
-  const own = [...db.stops.values()].filter(s => /eliwna/i.test(s.name));
-  for (const s of [...own.slice(0, 2), ...[...db.stops.values()].filter(s => /Dworzec Gł/.test(s.name)).slice(0, 2)]) {
-    const raw = await (await fetch('https://api.zdiz.gdynia.pl/pt/delays?stopId=' + (s.stopId - gdynia.OFFSET))).json();
-    const live = Array.isArray(raw) ? raw : Object.values(raw).find(Array.isArray) || [];
-    const d = await gdynia.departures(s.stopId);
-    console.log('DIAG odj', s.name, JSON.stringify(live.slice(0, 3)), 'nasze', JSON.stringify(d.departures.slice(0, 5).map(x => [x.routeShortName, x.status, x.vehicleCode])));
-  }
-  const v = await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles'])));
-  console.log('DIAG wozy', JSON.stringify(v).slice(0, 600));
-}).catch(e => console.log('DIAG', e.message));

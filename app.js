@@ -272,6 +272,28 @@ function focusStop(s, time) {
   focusPopup = L.popup({ autoPan: false, offset: [0, -10] }).setLatLng([s.lat, s.lon]).setContent(box).openOn(map);
 }
 
+// Przewijanie listy przystanków przesuwa mapę na ten, który jest na górze listy.
+let byHand = false, scrollTimer, scrollDot;
+for (const e of ['touchstart', 'wheel']) $('content').addEventListener(e, () => byHand = true, { passive: true });
+$('content').addEventListener('scroll', () => {
+  clearTimeout(scrollTimer);
+  if (byHand) scrollTimer = setTimeout(followList, 120);
+}, { passive: true });
+function followList() {
+  const head = $('content').querySelector('.stick');
+  if ((!sel && !course) || $('panel').classList.contains('big')) return;
+  const top = head ? head.getBoundingClientRect().bottom : $('content').getBoundingClientRect().top;
+  const row = [...$('content').querySelectorAll('[data-stop]')].find(r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 > top; });
+  const s = row && stopById[row.dataset.stop];
+  if (!s) return;
+  const zoom = Math.max(map.getZoom(), 15), size = map.getSize();
+  // środek widocznej części mapy, nad panelem
+  const free = Math.max(80, $('panel').getBoundingClientRect().top - $('map').getBoundingClientRect().top);
+  map.setView(map.unproject(map.project([s.lat, s.lon], zoom).add([0, (size.y - free) / 2]), zoom), zoom, { animate: true });
+  scrollDot?.remove();
+  scrollDot = L.circleMarker([s.lat, s.lon], { radius: 9, color: '#fff', weight: 3, fillColor: '#a3003f', fillOpacity: 1, interactive: false }).addTo(routeLayer);
+}
+
 const openRuns = new Set(), lengths = {};
 let brigade = [];
 const duration = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
@@ -375,7 +397,7 @@ async function renderVehicle(first) {
     <span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? '/' + esc(brigadeNo(v)) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
     <button class="favveh ${isFavVeh(v) ? 'on' : ''}" data-favveh="1">${isFavVeh(v) ? '★ Pojazd w ulubionych' : '☆ Dodaj pojazd do ulubionych'}</button>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
-  const put = body => { if (mine !== token) return; const y = $('content').scrollTop; $('content').innerHTML = head + body; $('content').scrollTop = y; animateBus(); };
+  const put = body => { if (mine !== token) return; const y = $('content').scrollTop; byHand = false; $('content').innerHTML = head + body; $('content').scrollTop = y; animateBus(); };
   if (vtab === 'veh') put(vehicleHtml(v));
   if (!v.routeId || !v.tripId) { if (vtab !== 'veh') put('<p>Ten pojazd nie ma teraz przypisanego kursu.</p>'); return; }
   if (first) drawShape(v, mine);

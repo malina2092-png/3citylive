@@ -44,6 +44,7 @@ function toggleFavStop(id) {
 }
 
 function openStop(s) {
+  if (s.same && stopById[s.same]) s = stopById[s.same];
   closePanel(); selStop = s; stopTab = 'dep';
   $('panel').hidden = false; $('actions').hidden = false; $('content').innerHTML = '';
   $('pfav').textContent = favStops.includes(s.stopId) ? '★' : '☆';
@@ -57,7 +58,9 @@ function departureCard(x) {
   const live = x.status === 'REALTIME';
   const left = Math.max(0, Math.round((new Date(x.estimatedTime) - Date.now()) / 60000));
   const city = selStop?.stopId >= 5000000 ? 'gdy' : 'gda';
-  const vehicle = vehicles.find(v => v.city === city && v.code === String(x.vehicleCode));
+  const code = String(x.vehicleCode);
+  // linia ZTM na gdyńskim przystanku (i odwrotnie) ma pojazd z drugiego miasta
+  const vehicle = vehicles.find(v => v.city === city && v.code === code) || vehicles.find(v => v.code === code && String(v.line) === String(x.routeShortName));
   const changed = live && x.theoreticalTime && hm(x.theoreticalTime) !== hm(x.estimatedTime);
   return `<button class="card" ${vehicle ? `data-vehicle="${esc(vehicle.key)}"` : ''}>
     <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName) && (r.city || 'gda') === city)?.type)}">${esc(x.routeShortName)}</span>
@@ -83,7 +86,7 @@ $('content').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.stab) { stopTab = b.dataset.stab; renderStop(); }
   const v = vehicles.find(x => x.key === b.dataset.vehicle);
-  if (v) { map.setView([v.lat, v.lon], 15); openVehicle(v); }
+  if (v) showVehicle(v.key);
 });
 
 // ---------- zakładka Rozkłady ----------

@@ -1,5 +1,5 @@
 // Najpierw sieć, a przy braku internetu zapisana kopia aplikacji (bez danych na żywo).
-const C = 'app-v31';
+const C = 'app-v32';
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'style.css', 'app.js', 'pages.js']))));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);

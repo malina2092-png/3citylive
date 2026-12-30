@@ -168,3 +168,18 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
 });
+
+// DIAG (tymczasowe)
+gdynia.load().then(async db => {
+  const list = JSON.parse(await allStops()).stops;
+  console.log('DIAG zeliwna', JSON.stringify(list.filter(s => /eliwna/i.test(s.name))));
+  const own = [...db.stops.values()].filter(s => /eliwna/i.test(s.name));
+  for (const s of [...own.slice(0, 2), ...[...db.stops.values()].filter(s => /Dworzec Gł/.test(s.name)).slice(0, 2)]) {
+    const raw = await (await fetch('https://api.zdiz.gdynia.pl/pt/delays?stopId=' + (s.stopId - gdynia.OFFSET))).json();
+    const live = Array.isArray(raw) ? raw : Object.values(raw).find(Array.isArray) || [];
+    const d = await gdynia.departures(s.stopId);
+    console.log('DIAG odj', s.name, JSON.stringify(live.slice(0, 3)), 'nasze', JSON.stringify(d.departures.slice(0, 5).map(x => [x.routeShortName, x.status, x.vehicleCode])));
+  }
+  const v = await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles'])));
+  console.log('DIAG wozy', JSON.stringify(v).slice(0, 600));
+}).catch(e => console.log('DIAG', e.message));

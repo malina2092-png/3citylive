@@ -91,9 +91,19 @@ let cached, loadedAt = 0, loading;
 async function load() {
   if (cached && Date.now() - loadedAt < 6 * 3600e3) return cached;
   loading ||= (async () => {
-    const res = await fetch(BASE + 'gtfs.zip', { signal: AbortSignal.timeout(90000) });
-    if (!res.ok) throw new Error('GTFS Gdyni: HTTP ' + res.status);
-    cached = parse(Buffer.from(await res.arrayBuffer()));
+    // serwer Gdyni bywa chwilowo nieosiągalny, więc próbujemy trzy razy
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await fetch(BASE + 'gtfs.zip', { signal: AbortSignal.timeout(90000) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        cached = parse(Buffer.from(await res.arrayBuffer()));
+        break;
+      } catch (e) {
+        console.error(`GTFS Gdyni, próba ${attempt}:`, e.message, e.cause?.code || '');
+        if (attempt === 3) throw e;
+        await new Promise(ok => setTimeout(ok, attempt * 2000));
+      }
+    }
     loadedAt = Date.now();
   })().finally(() => { loading = null; });
   if (!cached) await loading; else loading.catch(e => console.error(e.message));

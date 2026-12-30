@@ -169,8 +169,8 @@ async function combined(name, q) {
     const gda = a.status === 'fulfilled' ? JSON.parse(a.value) : {};
     const gdy = b.status === 'fulfilled' ? b.value : null;
     return JSON.stringify(name === 'gda-routes'
-      ? { routes: [...gda.routes || [], ...gdy?.routes.values() || []] }
-      : { ...gda, ...gdy?.stopLines });
+      ? { routes: [...gda.routes || [], ...gdy?.routes.values() || []], partial: !gdy || !gda.routes }
+      : { ...gda, ...gdy?.stopLines, partial: !gdy });
   }
   if (name === 'gda-departures' && big('stopId')) return JSON.stringify(await gdyDepartures(Number(q('stopId'))));
   if (name === 'gda-stoptimes' && big('routeId') && /^\d{4}-\d\d-\d\d$/.test(q('date'))) return JSON.stringify(await gdynia.stopTimes(Number(q('routeId')), q('date')));

@@ -1,19 +1,26 @@
 // Panel przystanku i zakładka Rozkłady.
-let routes = null, stopLineIds = null, miniMap = null;
+let routes = null, routesPartial = false, stopLineIds = null, miniMap = null;
 let tableDeps = [], view = { name: 'lines' }, lineSearch = '', typeFilter = 'TRAM', stopSearch = '', viewToken = 0, stopTab = 'dep';
 
 // Jedna linia = jedna pozycja, nawet gdy w danych ma kilka numerów trasy.
 const getRoutes = async () => {
-  if (routes) return routes;
-  const byLine = new Map();
-  for (const r of (await api('gda-routes')).routes) {
+  // niepełnej listy (bez jednego z miast) nie zapamiętujemy na stałe
+  if (routes && !routesPartial) return routes;
+  const byLine = new Map(), data = await api('gda-routes');
+  routesPartial = !!data.partial;
+  for (const r of data.routes) {
     const k = (r.city || 'gda') + '|' + r.line;
     if (byLine.has(k)) byLine.get(k).ids.push(r.id);
     else byLine.set(k, { ...r, ids: [r.id] });
   }
   return routes = [...byLine.values()].sort((a, b) => a.line.localeCompare(b.line, 'pl', { numeric: true }));
 };
-const getStopLines = async () => stopLineIds ||= await api('gda-stoplines');
+const getStopLines = async () => {
+  if (stopLineIds) return stopLineIds;
+  const data = await api('gda-stoplines');
+  if (!data.partial) stopLineIds = data;
+  return data;
+};
 const getTimes = async (routeId, date) => (await api(`gda-stoptimes?routeId=${routeId}&date=${date}`)).stopTimes;
 const stopTimesCache = new Map();
 function getStopTimes(routeId, date, stopId) {
@@ -182,7 +189,7 @@ async function renderTimes() {
         .filter(([k]) => list.some(r => r.type === k));
       if (put(subTabs('lines') + `<input id="lq" type="search" placeholder="Wyszukaj linię…" value="${esc(lineSearch)}">
         <div class="types">${types.map(([k, icon, n]) => `<button data-type="${k}">${icon} ${n}</button>`).join('')}</div>
-        <div id="grid"></div>`)) lineGrid(list);
+        ${routesPartial ? '<p class="muted">Nie udało się pobrać części linii (np. z Gdyni). Otwórz Rozkłady ponownie za chwilę.</p>' : ''}<div id="grid"></div>`)) lineGrid(list);
     } else if (v.name === 'line') await renderLine(v, put);
     else await renderTable(v, put);
   } catch (e) {

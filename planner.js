@@ -115,12 +115,14 @@ function build(date) {
   entry.tt = building.catch(() => {}).then(async () => {
     const began = Date.now();
     const tt = { stops: [], stopIndex: new Map(), byKey: new Map(), missing: [] };
-    const [gdy, gda] = await Promise.allSettled([
-      Promise.race([gdynia.load(), new Promise((ok, no) => setTimeout(no, 20000, new Error('Gdynia nie odpowiada')).unref())]), gdanskFiles()]);
-    if (gda.status === 'fulfilled') await addGdansk(tt, gda.value, date);
-    else { tt.missing.push('Gdańsk'); console.error('planer, Gdańsk', gda.reason.message); }
-    if (gdy.status === 'fulfilled') addGdynia(tt, gdy.value, date);
-    else { tt.missing.push('Gdynia'); console.error('planer, Gdynia', gdy.reason.message); }
+    // Gdynię pobieramy równolegle; limit czekania liczy się dopiero po ułożeniu Gdańska
+    const gdyLoad = gdynia.load();
+    gdyLoad.catch(() => {});
+    try { await addGdansk(tt, await gdanskFiles(), date); }
+    catch (e) { tt.missing.push('Gdańsk'); console.error('planer, Gdańsk', e.message); }
+    try {
+      addGdynia(tt, await Promise.race([gdyLoad, new Promise((ok, no) => setTimeout(no, 20000, new Error('Gdynia nie odpowiada')).unref())]), date);
+    } catch (e) { tt.missing.push('Gdynia'); console.error('planer, Gdynia', e.message); }
     entry.partial = tt.missing.length > 0;
     finish(tt);
     entry.ready = true;

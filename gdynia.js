@@ -215,4 +215,4 @@ async function departures(stopId) {
   return { departures: out.sort((a, b) => a.estimatedTime.localeCompare(b.estimatedTime)).slice(0, 60) };
 }
 
-module.exports = { OFFSET, load, stopTimes, shape, vehicles, departures };
+module.exports = { OFFSET, load, stopTimes, shape, vehicles, departures, unzip, split, csv, minutes, services, kind };

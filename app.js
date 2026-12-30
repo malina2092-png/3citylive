@@ -509,7 +509,7 @@ function menuHtml() {
   const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
   return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje i trolejbusy</p>
     <div class="tiles">${[['map', 'Mapa', 'map'], ['star', 'Ulubione', 'favs'], ['alert', 'Komunikaty', 'msgs'], ['table', 'Rozkład jazdy', 'times'],
-      ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['chart', 'Statystyki', 'stats']]
+      ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['chart', 'Statystyki', 'stats']]
       .map(([i, n, go]) => tile(i, n, `data-go="${go}"`)).join('')}</div>
     <h2 class="big">Ustawienia</h2><div class="tiles">
       ${tile('city', 'Miasto', 'data-set="city"', cityName())}
@@ -646,6 +646,7 @@ $('page').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (tab === 'times') return timesClick(d);
+  if (tab === 'plan' && d.p) return planClick(d);
   if (d.f) return favClick(d);
   if (d.veh) return showVehicle(d.veh, d.brig ? 'brig' : undefined);
   if (d.go) { showTab(d.go); $('page').scrollTop = 0; return; }

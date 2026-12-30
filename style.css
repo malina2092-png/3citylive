@@ -261,3 +261,23 @@ button.gadd,.gbar button.gadd,.ghead button.gadd,.gman button.gadd{background:va
 #grid .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:12px 10px}
 #grid .grid button{background:none;color:inherit;border:1.5px solid var(--edge);border-radius:10px;padding:10px 2px;font-weight:700;font-size:16px}
 #tv #lq{width:100%;box-sizing:border-box;border-radius:14px;padding:13px 16px}
+
+/* Połączenia */
+.pfield{display:flex;gap:8px}
+.pfield input{flex:1;min-width:0;margin:0;font-size:18px;padding:14px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:14px}
+.pfield button{width:52px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--hi);font-size:20px}
+.suggest button{display:block;width:100%;text-align:left;padding:12px 14px;border:0;border-bottom:1px solid var(--line);background:var(--card);color:var(--fg);font-size:16px}
+.swapbar{display:flex;justify-content:center;margin:6px 0}
+.swapbar button{width:46px;height:46px;border-radius:50%;border:1px solid var(--edge);background:var(--raised);color:var(--hi);font-size:22px}
+.popts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.popts>*{display:flex;flex-direction:column;gap:4px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--muted);font-size:13px;min-width:0}
+.popts input,.popts b{width:100%;margin:0;padding:0;border:0;background:none;color:var(--fg);font-size:16px;text-align:left;min-height:24px}
+body.dark .popts input{color-scheme:dark}
+.gosearch{width:100%;padding:16px;border:0;border-radius:30px;background:var(--pop);color:var(--on-pop);font-size:18px;font-weight:700;margin-bottom:14px}
+.journey{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:10px;overflow:hidden}
+.journey>button{display:flex;flex-direction:column;gap:8px;width:100%;padding:14px;border:0;background:none;color:var(--fg);text-align:left;font-size:15px}
+.jtime{display:flex;justify-content:space-between;align-items:baseline}
+.jtime b{font-size:22px}
+.jlines{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.leg{padding:10px 14px;border-top:1px solid var(--line);line-height:1.7}
+.leg.walk{color:var(--muted)}

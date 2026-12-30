@@ -1,6 +1,6 @@
 // Najpierw sieć, a przy braku internetu zapisana kopia aplikacji (bez danych na żywo).
-const C = 'app-v36';
-self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'style.css', 'app.js', 'pages.js']))));
+const C = 'app-v37';
+self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'style.css', 'app.js', 'pages.js', 'plan.js']))));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin || u.pathname.includes('/api/')) return;

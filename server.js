@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const gdynia = require('./gdynia');
+const planner = require('./planner');
 
 const CKAN = 'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource';
 const SOURCES = {
@@ -18,7 +19,7 @@ const SOURCES = {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const cache = new Map();
-const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'plan.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 // Zbiera przystanki ze wszystkich list w pliku; nowsza data nadpisuje starszą.
 function slimStops(data) {
@@ -159,6 +160,7 @@ async function get(url, ttl, transform) {
 async function combined(name, q) {
   const big = k => /^\d{7}$/.test(q(k)) && Number(q(k)) >= gdynia.OFFSET;
   if (name === 'gda-stops') return allStops();
+  if (name === 'gda-plan') return JSON.stringify(await planner.plan(q));
   if (name === 'gda-boards') return stopBoards();
   if (name === 'gda-tickets') return ticketMachines();
   if (name === 'gdy-vehicles') return JSON.stringify(await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles']))));
@@ -193,7 +195,7 @@ http.createServer(async (req, res) => {
       src = [GDA + 'stopTimes?date=' + q('date') + '&routeId=' + q('routeId'), 3600, slimTimes];
     if (name === 'gda-shape' && id('routeId') && id('tripId') && date)
       src = [GDA + 'shapes?date=' + q('date') + '&routeId=' + q('routeId') + '&tripId=' + q('tripId'), 3600];
-    if (!src && !['gda-boards', 'gda-tickets'].includes(name)) { res.writeHead(404); return res.end(); }
+    if (!src && !['gda-boards', 'gda-tickets', 'gda-plan'].includes(name)) { res.writeHead(404); return res.end(); }
     try {
       let body = await combined(name, q) ?? await get(...src);
       // telefon dostaje tylko kursy przez wybrany przystanek, nie cały rozkład linii
@@ -226,4 +228,6 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
   for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));
+  // rozkład dla wyszukiwarki połączeń przygotowujemy z góry
+  planner.timetable(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' })).catch(e => console.error('planer', e.message));
 });

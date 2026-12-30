@@ -135,7 +135,7 @@ function planClick(d) {
     () => { tripError = 'Nie udało się ustalić lokalizacji.'; showResults(); }, { timeout: 10000 });
 }
 
-pages.plan = planPage;
+pages.plan = () => { fetch('api/gda-plan?warm=1').catch(console.error); return planPage(); };
 $('page').addEventListener('input', e => {
   const d = e.target.dataset;
   if (d.when) tripWhen[d.when] = e.target.value;

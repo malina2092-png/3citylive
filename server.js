@@ -157,9 +157,14 @@ async function get(url, ttl, transform) {
 }
 
 // Odpowiedzi łączące oba miasta albo dotyczące tylko Gdyni (id >= OFFSET).
+const warmPlanner = () => planner.timetable(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' }))
+  .catch(e => console.error('planer', e.message));
+
 async function combined(name, q) {
   const big = k => /^\d{7}$/.test(q(k)) && Number(q(k)) >= gdynia.OFFSET;
   if (name === 'gda-stops') return allStops();
+  // otwarcie zakładki przygotowuje rozkład, zanim padnie pytanie o połączenie
+  if (name === 'gda-plan' && q('warm')) { warmPlanner(); return '{}'; }
   if (name === 'gda-plan') return JSON.stringify(await planner.plan(q));
   if (name === 'gda-boards') return stopBoards();
   if (name === 'gda-tickets') return ticketMachines();
@@ -228,4 +233,6 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
   for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));
+  // chwilę po starcie, żeby najpierw obsłużyć mapę
+  setTimeout(warmPlanner, 15000);
 });

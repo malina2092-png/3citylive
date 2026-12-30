@@ -93,14 +93,27 @@ function finish(tt) {
   return tt;
 }
 
-const tables = new Map();
-let building = Promise.resolve();
+// Trzymamy rozkład jednego dnia (pamięć serwera jest mała). Przeterminowany
+// oddajemy od razu, a świeży układa się w tle.
+let current = null, refreshing = false, building = Promise.resolve();
 function timetable(date) {
-  const hit = tables.get(date);
-  if (hit && Date.now() - hit.at < (hit.partial ? 60e3 : 6 * 3600e3)) return hit.tt;
-  const entry = { at: Date.now(), partial: false };
+  if (current?.date !== date) {
+    const entry = current = build(date);
+    entry.tt.catch(() => { if (current === entry) current = null; });
+  } else if (current.ready && !refreshing && Date.now() - current.at > (current.partial ? 5 * 60e3 : 12 * 3600e3)) {
+    refreshing = true;
+    const entry = build(date);
+    entry.tt.then(() => { if (current?.date === date) current = entry; }, e => { console.error('planer', e.message); current.at = Date.now(); })
+      .finally(() => { refreshing = false; });
+  }
+  return current.tt;
+}
+
+function build(date) {
+  const entry = { date, at: Date.now(), partial: false, ready: false };
   // układamy po jednym rozkładzie naraz, żeby nie zabrakło pamięci
   entry.tt = building.catch(() => {}).then(async () => {
+    const began = Date.now();
     const tt = { stops: [], stopIndex: new Map(), byKey: new Map(), missing: [] };
     const [gdy, gda] = await Promise.allSettled([
       Promise.race([gdynia.load(), new Promise((ok, no) => setTimeout(no, 20000, new Error('Gdynia nie odpowiada')).unref())]), gdanskFiles()]);
@@ -110,16 +123,23 @@ function timetable(date) {
     else { tt.missing.push('Gdynia'); console.error('planer, Gdynia', gdy.reason.message); }
     entry.partial = tt.missing.length > 0;
     finish(tt);
-    console.log('planer', date, 'słupki', tt.stops.length, 'trasy', tt.patterns.length, 'kursy', tt.patterns.reduce((n, p) => n + p.trips.length, 0));
+    entry.ready = true;
+    entry.at = Date.now();
+    console.log('planer', date, 'ułożony w', Math.round((Date.now() - began) / 1000) + ' s,', 'słupki', tt.stops.length, 'trasy', tt.patterns.length, 'kursy', tt.patterns.reduce((n, p) => n + p.trips.length, 0));
     if (!tt.patterns.length) throw new Error('brak rozkładu');
     return tt;
   });
   building = entry.tt;
-  entry.tt.catch(() => tables.delete(date));
-  // pamięć serwera jest mała: trzymamy tylko ostatnio szukany dzień
-  tables.clear();
-  tables.set(date, entry);
-  return entry.tt;
+  return entry;
+}
+
+function firstTrip(trips, i, ready) {
+  let low = 0, high = trips.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (trips[mid].dep[i] < ready) low = mid + 1; else high = mid;
+  }
+  return trips[low];
 }
 
 const plain = s => String(s ?? '').toLowerCase().replace(/\s+\d\d$/, '').trim();
@@ -156,7 +176,7 @@ function raptor(tt, from, to, start, rides, speed) {
         }
         const ready = arr[s] + margin;
         if (!p.noBoard[i] && i < p.stops.length - 1 && ready < Infinity && (!trip || ready <= trip.dep[i])) {
-          const t = p.trips.find(t => t.dep[i] >= ready);
+          const t = firstTrip(p.trips, i, ready);
           if (t && (!trip || t.dep[i] < trip.dep[i])) { trip = t; board = i; }
         }
       }
@@ -260,8 +280,10 @@ async function plan(q) {
   const a = point('from'), b = point('to');
   const transfers = /^[0-3]$/.test(q('transfers')) ? Number(q('transfers')) : 2;
   const speed = { slow: 55, normal: 75, fast: 95 }[q('walk')] || 75; // metrów na minutę
-  const tt = await timetable(date);
-  return { journeys: search(tt, a, b, minutes(time), transfers, speed), missing: tt.missing };
+  const tt = await timetable(date), began = Date.now();
+  const journeys = search(tt, a, b, minutes(time), transfers, speed);
+  console.log('planer, szukanie', Date.now() - began, 'ms, wyniki', journeys.length);
+  return { journeys, missing: tt.missing };
 }
 
 module.exports = { plan, timetable, search, addGdansk, addGdynia, finish };

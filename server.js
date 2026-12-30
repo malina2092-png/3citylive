@@ -41,14 +41,15 @@ const near = (a, b) => Math.abs(a.lat - b.lat) < 0.003 && Math.abs(a.lon - b.lon
 // Na gdyńskim przystanku mogą stawać też linie ZTM, więc łączymy oba źródła odjazdów.
 async function gdyDepartures(stopId) {
   const [a, b] = await Promise.allSettled([gdynia.departures(stopId),
-    get('https://ckan2.multimediagdansk.pl/departures?stopId=' + (stopId - gdynia.OFFSET), 15)]);
+    Promise.race([get('https://ckan2.multimediagdansk.pl/departures?stopId=' + (stopId - gdynia.OFFSET), 15),
+      new Promise((ok, no) => setTimeout(no, 2500, new Error('ZTM nie odpowiada')).unref?.())])]);
   const own = a.status === 'fulfilled' ? a.value.departures : [];
   const other = b.status === 'fulfilled' ? JSON.parse(b.value).departures || [] : [];
   if (a.status === 'rejected' && !other.length) throw a.reason;
   const key = x => x.routeShortName + '|' + Math.round(new Date(x.theoreticalTime || x.estimatedTime) / 60000);
   const seen = new Set(own.map(key));
   return { departures: [...own, ...other.filter(x => !seen.has(key(x)))]
-    .sort((x, y) => new Date(x.estimatedTime) - new Date(y.estimatedTime)).slice(0, 20) };
+    .sort((x, y) => new Date(x.estimatedTime) - new Date(y.estimatedTime)).slice(0, 60) };
 }
 
 // Komunikaty z tablic, przypisane do przystanków przez listę tablic.
@@ -112,6 +113,12 @@ function slimTimes(data) {
     departureTime: r.departureTime, arrivalTime: r.arrivalTime,
     onDemand: yes(r.onDemand), nonpassenger: yes(r.nonpassenger), virtual: yes(r.virtual),
   })) };
+}
+
+function throughStop(body, stopId) {
+  const rows = JSON.parse(body).stopTimes || [], key = r => r.tripId + '|' + r.busServiceName;
+  const keys = new Set(rows.filter(r => r.stopId === stopId).map(key));
+  return JSON.stringify({ stopTimes: rows.filter(r => keys.has(key(r))) });
 }
 
 // Linie ze wszystkich dat w pliku, bez powtórzeń.
@@ -188,7 +195,9 @@ http.createServer(async (req, res) => {
       src = [GDA + 'shapes?date=' + q('date') + '&routeId=' + q('routeId') + '&tripId=' + q('tripId'), 3600];
     if (!src && !['gda-boards', 'gda-tickets'].includes(name)) { res.writeHead(404); return res.end(); }
     try {
-      const body = await combined(name, q) ?? await get(...src);
+      let body = await combined(name, q) ?? await get(...src);
+      // telefon dostaje tylko kursy przez wybrany przystanek, nie cały rozkład linii
+      if (name === 'gda-stoptimes' && id('stopId')) body = throughStop(body, Number(q('stopId')));
       if (name === 'gda-departures') console.log('odjazdy', u.search, (JSON.parse(body).departures || []).length);
       if (name === 'gda-stoptimes') console.log('rozkład', u.search, (JSON.parse(body).stopTimes || []).length);
       const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };

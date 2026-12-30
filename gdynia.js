@@ -176,7 +176,7 @@ async function departures(stopId) {
   const db = await load(), own = String(stopId - OFFSET), now = Date.now();
   let live = [];
   try {
-    const res = await fetch(BASE + 'delays?stopId=' + own, { signal: AbortSignal.timeout(10000) });
+    const res = await fetch(BASE + 'delays?stopId=' + own, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     live = Array.isArray(data) ? data : Object.values(data).find(Array.isArray) || [];
@@ -202,7 +202,7 @@ async function departures(stopId) {
       }
     }
   }
-  return { departures: out.sort((a, b) => a.estimatedTime.localeCompare(b.estimatedTime)).slice(0, 20) };
+  return { departures: out.sort((a, b) => a.estimatedTime.localeCompare(b.estimatedTime)).slice(0, 60) };
 }
 
 module.exports = { OFFSET, load, stopTimes, shape, vehicles, departures };

@@ -15,6 +15,35 @@ const getRoutes = async () => {
 };
 const getStopLines = async () => stopLineIds ||= await api('gda-stoplines');
 const getTimes = async (routeId, date) => (await api(`gda-stoptimes?routeId=${routeId}&date=${date}`)).stopTimes;
+const stopTimesCache = new Map();
+function getStopTimes(routeId, date, stopId) {
+  const k = `${routeId}|${date}|${stopId}`, hit = stopTimesCache.get(k);
+  if (hit && Date.now() - hit.at < 3600e3) return hit.rows;
+  const rows = api(`gda-stoptimes?routeId=${routeId}&date=${date}&stopId=${stopId}`).then(d => d.stopTimes);
+  stopTimesCache.set(k, { at: Date.now(), rows });
+  rows.catch(() => stopTimesCache.delete(k));
+  return rows;
+}
+// Odjazdy z przystanku według rozkładu; onPart dostaje wyniki po każdej pobranej linii.
+async function scheduledAt(stopId, date, only, onPart) {
+  const [all, byStop] = await Promise.all([getRoutes(), getStopLines()]);
+  const ids = only ? all.find(r => r.ids.includes(only))?.ids || [only] : byStop[stopId] || [];
+  const deps = [];
+  let failed = 0, done = 0;
+  await Promise.all(ids.map(async id => {
+    try {
+      const route = all.find(r => r.ids.includes(id)), line = route?.line || id;
+      for (const run of splitRuns(await getStopTimes(id, date, stopId))) run.forEach((r, i) => {
+        // ostatni przystanek kursu to przyjazd, nie odjazd
+        if (r.stopId === stopId && i < run.length - 1 && !r.nonpassenger && !r.virtual)
+          deps.push({ t: mins(r.departureTime), line, routeId: id, type: route?.type, run, from: r.stopSequence, date, brigade: id >= 5000000 ? '' : r.busServiceName, to: stopName(stopById[run.at(-1).stopId]) });
+      });
+    } catch (e) { failed++; console.error(e); }
+    deps.sort((a, b) => a.t - b.t);
+    if (++done < ids.length) onPart?.(deps, failed, ids.length - done);
+  }));
+  return { deps, failed };
+}
 const typeIcon = t => t === 'TRAM' ? icons.tram : icons.bus;
 const typeClass = t => t === 'TRAM' ? 't-tram' : t === 'FERRY' ? 't-ferry' : t === 'TROL' ? 't-trol' : 't-bus';
 
@@ -75,17 +104,57 @@ async function renderStop() {
     <div class="tabs"><button data-stab="dep" class="${stopTab === 'dep' ? 'on' : ''}">Odjazdy</button><button data-stab="table" class="${stopTab === 'table' ? 'on' : ''}">Rozkład</button></div></div>`;
   if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
   if (stopTab === 'table') { showTab('times'); view = { name: 'table', stopId: s.stopId, type: dayType(today()) }; stopTab = 'dep'; return renderTimes(); }
+  if (more.stopId !== s.stopId) more = { stopId: s.stopId, limit: 20, extra: null, texts: [] };
+  const state = more;
   try {
-    const [d, boards] = await Promise.all([api('gda-departures?stopId=' + s.stopId), api('gda-boards').catch(() => ({}))]);
+    const d = await api('gda-departures?stopId=' + s.stopId);
     if (mine !== token) return;
-    const texts = boards[s.stopId] || (stopById[s.stopId - 5000000]?.same === s.stopId ? boards[s.stopId - 5000000] : null) || [];
-    $('content').innerHTML = head + texts.map(t => `<p class="board">ℹ ${esc(t)}</p>`).join('') + ((d.departures || []).slice(0, 20).map(departureCard).join('') || '<p>Brak najbliższych odjazdów.</p>');
+    state.live = d.departures || [];
+    showDepartures(head);
+    api('gda-boards').then(boards => {
+      const texts = boards[s.stopId] || (stopById[s.stopId - 5000000]?.same === s.stopId ? boards[s.stopId - 5000000] : null) || [];
+      const changed = texts.join() !== state.texts.join();
+      state.texts = texts;
+      if (changed && mine === token) showDepartures(head);
+    }).catch(console.error);
   } catch { if (mine === token) $('content').innerHTML = head + '<p>Nie udało się pobrać odjazdów.</p>'; }
+}
+
+let more = {};
+// Po odjazdach na żywo dokładamy dalsze z dzisiejszego rozkładu.
+function departureList() {
+  const list = more.live || [], last = list.length ? Date.parse(list.at(-1).estimatedTime) : Date.now();
+  return list.concat((more.extra || []).filter(x => Date.parse(x.estimatedTime) > Math.max(last + 60000, Date.now())));
+}
+function showDepartures(head) {
+  const list = departureList(), y = $('content').scrollTop;
+  $('content').innerHTML = head + more.texts.map(t => `<p class="board">ℹ ${esc(t)}</p>`).join('') +
+    (list.slice(0, more.limit).map(departureCard).join('') || '<p>Brak najbliższych odjazdów.</p>') +
+    (list.length > more.limit || !more.extra ? `<button class="more" data-more="1">${more.loading ? 'Ładowanie…' : 'Pokaż więcej odjazdów'}</button>` : '<p class="muted">To już wszystkie odjazdy na dziś.</p>');
+  $('content').scrollTop = y;
+}
+async function moreDepartures() {
+  const state = more;
+  if (state.loading) return;
+  state.limit += 20;
+  if (!state.extra && departureList().length < state.limit) {
+    state.loading = true; renderStop();
+    try {
+      const { deps, failed } = await scheduledAt(state.stopId, today(), null);
+      if (failed) throw new Error('niepełny rozkład');
+      const now = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Europe/Warsaw' }).split(':');
+      const base = Date.now() - (now[0] * 3600 + now[1] * 60 + Number(now[2])) * 1000;
+      state.extra = deps.map(x => { const at = new Date(base + x.t * 60000).toISOString(); return { routeShortName: x.line, headsign: x.to, status: 'SCHEDULED', estimatedTime: at, theoreticalTime: at }; });
+    } catch (e) { console.error(e); $('status').textContent = 'Nie udało się pobrać dalszych odjazdów'; }
+    state.loading = false;
+  }
+  if (selStop?.stopId === state.stopId) renderStop();
 }
 
 $('content').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.stab) { stopTab = b.dataset.stab; renderStop(); }
+  if (b.dataset.more) moreDepartures();
   const v = vehicles.find(x => x.key === b.dataset.vehicle);
   if (v) showVehicle(v.key);
 });
@@ -219,28 +288,18 @@ async function renderTable(v, put) {
   const head = `<button data-view="${v.only ? 'back' : 'stops'}">‹ Wróć</button><h2>${esc(stopName(stop))}</h2>
     <div class="tabs wide">${[['work', 'Dni robocze'], ['sat', 'Soboty'], ['sun', 'Niedziele i święta']].map(([k, n]) => `<button data-day="${k}" class="${v.type === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   put(head + '<p>Ładowanie rozkładu…</p>');
-  const [all, byStop] = await Promise.all([getRoutes(), getStopLines()]);
-  const ids = v.only ? all.find(r => r.ids.includes(v.only))?.ids || [v.only] : byStop[v.stopId] || [];
   const date = nextDate(v.type);
-  const results = await Promise.allSettled(ids.map(async id => {
-    const route = all.find(r => r.ids.includes(id)), line = route?.line || id;
-    const found = [];
-    for (const run of splitRuns(await getTimes(id, date))) run.forEach((r, i) => {
-      // ostatni przystanek kursu to przyjazd, nie odjazd
-      if (r.stopId === v.stopId && i < run.length - 1 && !r.nonpassenger && !r.virtual)
-        found.push({ t: mins(r.departureTime), line, routeId: id, type: route?.type, run, from: r.stopSequence, date, brigade: id >= 5000000 ? '' : r.busServiceName, to: stopName(stopById[run.at(-1).stopId]) });
-    });
-    return found;
-  }));
-  const deps = results.flatMap(r => r.value || []).sort((a, b) => a.t - b.t);
-  tableDeps = deps;
-  const failed = results.filter(r => r.status === 'rejected').length;
-  const hours = new Map();
-  for (const d of deps) { const h = Math.floor(d.t / 60) % 24; if (!hours.has(h)) hours.set(h, []); hours.get(h).push(d); }
-  const many = new Set(deps.map(d => d.line)).size > 1;
-  let n = 0;
-  put(head + `<p class="muted">Rozkład na ${date}${failed ? ` · nie pobrano linii: ${failed}` : ''} · dotknij godziny, aby zobaczyć kurs</p>` + (deps.length ? `<table><tr><th>Godzina</th><th>Minuty</th></tr>${[...hours].map(([h, list]) =>
-    `<tr><th>${h}</th><td><div class="mins">${list.map(d => `<button data-course="${n++}"><b>${String(d.t % 60).padStart(2, '0')}</b><small>${many ? esc(d.line) + ' · ' : ''}${esc(d.brigade || '')} → ${esc(d.to)}</small></button>`).join('')}</div></td></tr>`).join('')}</table>` : '<p>Brak odjazdów w tym dniu.</p>'));
+  const show = (deps, failed, left = 0) => {
+    tableDeps = [...deps];
+    const hours = new Map();
+    for (const d of tableDeps) { const h = Math.floor(d.t / 60) % 24; if (!hours.has(h)) hours.set(h, []); hours.get(h).push(d); }
+    const many = new Set(tableDeps.map(d => d.line)).size > 1;
+    let n = 0;
+    put(head + `<p class="muted">Rozkład na ${date}${left ? ` · dociągam linie: ${left}` : ''}${failed ? ` · nie pobrano linii: ${failed}` : ''} · dotknij godziny, aby zobaczyć kurs</p>` + (tableDeps.length ? `<table><tr><th>Godzina</th><th>Minuty</th></tr>${[...hours].map(([h, list]) =>
+      `<tr><th>${h}</th><td><div class="mins">${list.map(d => `<button data-course="${n++}"><b>${String(d.t % 60).padStart(2, '0')}</b><small>${many ? esc(d.line) + ' · ' : ''}${esc(d.brigade || '')} → ${esc(d.to)}</small></button>`).join('')}</div></td></tr>`).join('')}</table>` : left ? '' : '<p>Brak odjazdów w tym dniu.</p>'));
+  };
+  const { deps, failed } = await scheduledAt(v.stopId, date, v.only, show);
+  show(deps, failed);
 }
 
 let previousLine = null;
@@ -317,7 +376,7 @@ function favsHtml() {
   const running = x => vehicles.some(v => v.city === x.city && v.code === x.code);
   const mine = [...favVehs].sort((a, b) => running(b) - running(a)).map(x => ({ t: 'veh', ...x }));
   return `<h2 class="big">Ulubione</h2><div class="group"><div class="ghead"><b class="grow">★ Ulubione pojazdy <span class="muted">(${mine.length})</span></b></div>
-    ${mine.map(i => favRow(i)).join('') || '<p class="muted">Dotknij pojazdu na mapie i wybierz „Dodaj pojazd do ulubionych”.</p>'}</div><div class="gbar"><span>Grupy ulubionych</span>
+    ${mine.map(i => favRow(i)).join('') || '<p class="muted">Dotknij pojazdu na mapie i dotknij ☆ u góry karty.</p>'}</div><div class="gbar"><span>Grupy ulubionych</span>
     <button data-f="fold" aria-label="Zwiń lub rozwiń wszystkie">⇅</button><button class="gadd" data-f="new">+ Utwórz</button></div>
     ${draft ? editorHtml() : ''}
     ${starred.length ? groupCard({ id: 'star', name: 'Z gwiazdką', items: starred }) : ''}

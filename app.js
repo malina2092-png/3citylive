@@ -380,23 +380,24 @@ function carrierHtml(v, f) {
 
 function vehicleHtml(v) {
   const f = v.city === 'gda' ? fleet[v.code] : null;
-  if (!f) return carrierHtml(v) + '<p>Brak danych o modelu pojazdu.</p>';
-  const rows = [['Model', `${f.brand} ${f.model}`], ['Rok produkcji', f.productionYear], ['Długość (m)', f.length],
-    ['Miejsca siedzące', f.seats], ['Miejsca stojące', f.standingPlaces]];
-  for (const [n, k] of [['Klimatyzacja', 'airConditioning'], ['Rampa dla wózków', 'wheelchairsRamp'], ['USB', 'usb'], ['Biletomat', 'ticketMachine'], ['Uchwyty na rowery', 'bikeHolders']])
-    rows.push([n, f[k] ? 'tak' : 'nie']);
-  return carrierHtml(v, f) + rows.map(([a, b]) => `<div class="row"><span class="muted">${a}</span><span>${esc(b)}</span></div>`).join('') +
-    (/^https:/.test(f.photo) ? `<p><img src="${esc(f.photo)}" alt="Zdjęcie pojazdu"></p>` : '');
+  const hero = (title, sub) => `<div class="vhero"><span class="vnum">${esc(v.code)}</span><span><b>${esc(title)}</b><small>${esc(sub)}</small></span></div>`;
+  if (!f) return hero(v.city === 'gdy' ? 'Pojazd ZKM Gdynia' : 'Pojazd ZTM Gdańsk', 'Brak danych o modelu') + carrierHtml(v);
+  const stats = [['Siedzące', f.seats], ['Stojące', f.standingPlaces], ['Długość', f.length && f.length + ' m']].filter(([, x]) => x);
+  const kit = [['airConditioning', '❄', 'Klimatyzacja'], ['wheelchairsRamp', '♿', 'Rampa'], ['usb', '🔌', 'USB'], ['ticketMachine', '💳', 'Biletomat'], ['bikeHolders', '🚲', 'Rowery']];
+  return hero(`${f.brand} ${f.model}`, f.productionYear ? `rok produkcji ${f.productionYear}` : '') +
+    (/^https:/.test(f.photo) ? `<img class="vphoto" src="${esc(f.photo)}" alt="Zdjęcie pojazdu">` : '') +
+    `<div class="vstats">${stats.map(([n, x]) => `<div><b>${esc(x)}</b><small>${n}</small></div>`).join('')}</div>` +
+    `<div class="vkit">${kit.map(([k, icon, n]) => `<span class="${f[k] ? 'yes' : 'no'}">${icon} ${n}</span>`).join('')}</div>` + carrierHtml(v, f);
 }
 
 async function renderVehicle(first) {
   const v = sel, mine = ++token;
   const age = Math.max(0, Math.round((Date.now() - new Date(v.time)) / 1000));
   const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons[kind(v)]} ${esc(v.line)}</span><span>${esc(v.headsign || '')}</span></div>
-    <span class="muted">◉ ${age}s temu</span></div>
+    <span class="muted">◉ ${age}s temu</span>
+    <button class="favveh ${isFavVeh(v) ? 'on' : ''}" data-favveh="1" aria-label="${isFavVeh(v) ? 'Usuń pojazd z ulubionych' : 'Dodaj pojazd do ulubionych'}">${isFavVeh(v) ? '★' : '☆'}</button></div>
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? '/' + esc(brigadeNo(v)) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
-    <button class="favveh ${isFavVeh(v) ? 'on' : ''}" data-favveh="1">${isFavVeh(v) ? '★ Pojazd w ulubionych' : '☆ Dodaj pojazd do ulubionych'}</button>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
   const put = body => { if (mine !== token) return; const y = $('content').scrollTop; byHand = false; $('content').innerHTML = head + body; $('content').scrollTop = y; animateBus(); };
   if (vtab === 'veh') put(vehicleHtml(v));

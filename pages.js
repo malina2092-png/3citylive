@@ -76,9 +76,10 @@ async function renderStop() {
   if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
   if (stopTab === 'table') { showTab('times'); view = { name: 'table', stopId: s.stopId, type: dayType(today()) }; stopTab = 'dep'; return renderTimes(); }
   try {
-    const d = await api('gda-departures?stopId=' + s.stopId);
+    const [d, boards] = await Promise.all([api('gda-departures?stopId=' + s.stopId), api('gda-boards').catch(() => ({}))]);
     if (mine !== token) return;
-    $('content').innerHTML = head + ((d.departures || []).slice(0, 20).map(departureCard).join('') || '<p>Brak najbliższych odjazdów.</p>');
+    const texts = boards[s.stopId] || (stopById[s.stopId - 5000000]?.same === s.stopId ? boards[s.stopId - 5000000] : null) || [];
+    $('content').innerHTML = head + texts.map(t => `<p class="board">ℹ ${esc(t)}</p>`).join('') + ((d.departures || []).slice(0, 20).map(departureCard).join('') || '<p>Brak najbliższych odjazdów.</p>');
   } catch { if (mine === token) $('content').innerHTML = head + '<p>Nie udało się pobrać odjazdów.</p>'; }
 }
 

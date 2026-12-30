@@ -51,6 +51,31 @@ async function gdyDepartures(stopId) {
     .sort((x, y) => new Date(x.estimatedTime) - new Date(y.estimatedTime)).slice(0, 20) };
 }
 
+// Komunikaty z tablic, przypisane do przystanków przez listę tablic.
+async function stopBoards() {
+  const [msgs, list] = await Promise.all([get('http://ckan2.multimediagdansk.pl/displayMessages', 60),
+    get(CKAN + '/ee910ad8-8ffa-4e24-8ef9-d5a335b07ccb/download/displays.json', 3600)]);
+  const now = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' });
+  const stops = new Map((JSON.parse(list).displays || []).map(d => [d.displayCode, [d.idStop1, d.idStop2, d.idStop3, d.idStop4].filter(Number)]));
+  const out = {};
+  for (const m of JSON.parse(msgs).displaysMsg || []) {
+    if ((m.startDate && m.startDate > now) || (m.endDate && m.endDate < now)) continue;
+    const text = [m.messagePart1, m.messagePart2].map(t => String(t || '').trim()).filter(Boolean).join(' ');
+    if (text) for (const id of stops.get(m.displayCode) || []) if (!(out[id] ||= []).includes(text)) out[id].push(text);
+  }
+  console.log('komunikaty na tablicach, przystanki:', Object.keys(out).length);
+  return JSON.stringify(out);
+}
+
+async function ticketMachines() {
+  const data = JSON.parse(await get('https://files.cloudgdansk.pl/d/otwarte-dane/ztm/biletomaty.json', 3600));
+  const text = v => Array.isArray(v) ? v.join(', ') : String(v ?? '');
+  const out = (data.results || []).map(r => ({ lat: Number(r.latitude), lon: Number(r.longitude), address: text(r.address), description: text(r.description),
+    payment: text(r.paymentMethods), damaged: r.damaged === true })).filter(r => r.lat && r.lon);
+  console.log('biletomaty:', out.length, 'przykład płatności:', out[0]?.payment);
+  return JSON.stringify(out);
+}
+
 // Główna lista plus lista słupków używanych dziś w Gdańsku (uzupełnia braki).
 async function allStops() {
   const results = await Promise.allSettled([
@@ -127,6 +152,8 @@ async function get(url, ttl, transform) {
 async function combined(name, q) {
   const big = k => /^\d{7}$/.test(q(k)) && Number(q(k)) >= gdynia.OFFSET;
   if (name === 'gda-stops') return allStops();
+  if (name === 'gda-boards') return stopBoards();
+  if (name === 'gda-tickets') return ticketMachines();
   if (name === 'gdy-vehicles') return JSON.stringify(await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles']))));
   if (name === 'gda-routes' || name === 'gda-stoplines') {
     const [a, b] = await Promise.allSettled([get(...SOURCES[name]), gdynia.load()]);
@@ -159,7 +186,7 @@ http.createServer(async (req, res) => {
       src = [GDA + 'stopTimes?date=' + q('date') + '&routeId=' + q('routeId'), 3600, slimTimes];
     if (name === 'gda-shape' && id('routeId') && id('tripId') && date)
       src = [GDA + 'shapes?date=' + q('date') + '&routeId=' + q('routeId') + '&tripId=' + q('tripId'), 3600];
-    if (!src) { res.writeHead(404); return res.end(); }
+    if (!src && !['gda-boards', 'gda-tickets'].includes(name)) { res.writeHead(404); return res.end(); }
     try {
       const body = await combined(name, q) ?? await get(...src);
       if (name === 'gda-departures') console.log('odjazdy', u.search, (JSON.parse(body).departures || []).length);
@@ -189,4 +216,5 @@ http.createServer(async (req, res) => {
 }).listen(process.env.PORT || 3000, () => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
+  for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));
 });

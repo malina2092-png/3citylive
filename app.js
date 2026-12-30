@@ -17,6 +17,7 @@ let vehicles = [], fleet = {}, stops = [], stopById = {};
 let sel = null, selStop = null, vtab = 'route', token = 0;
 const markers = new Map();
 let showStops = load('showStops', true);
+let showTickets = load('showTickets', false);
 let awake = load('awake', false), wakeLock = null, wakePending = false;
 let ahead = [];  // przystanki przed wybranym pojazdem
 const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -484,6 +485,25 @@ document.addEventListener('visibilitychange', keepAwake);
 document.addEventListener('click', keepAwake);
 keepAwake();
 
+// Automaty biletowe ZTM na mapie, widoczne po przybliżeniu.
+const ticketLayer = L.layerGroup().addTo(map);
+let tickets = null;
+async function drawTickets() {
+  if (showTickets && !tickets) {
+    try { tickets = await api('gda-tickets'); }
+    catch (e) { console.error(e); $('status').textContent = 'Nie udało się pobrać automatów biletowych'; return; }
+  }
+  ticketLayer.clearLayers();
+  if (!showTickets || map.getZoom() < 13) return;
+  const area = map.getBounds().pad(.2);
+  for (const t of tickets.filter(t => area.contains([t.lat, t.lon])))
+    L.marker([t.lat, t.lon], { icon: L.divIcon({ className: '', html: `<div class="ticket ${t.damaged ? 'off' : ''}">🎫</div>`, iconSize: [26, 26] }) })
+      .bindPopup(`<b>Automat biletowy</b><br>${esc(t.address)}${t.description ? '<br>' + esc(t.description) : ''}${t.payment ? '<br>Płatność: ' + esc(t.payment) : ''}${t.damaged ? '<br><b>Zgłoszona awaria</b>' : ''}`)
+      .addTo(ticketLayer);
+}
+map.on('moveend', drawTickets);
+drawTickets();
+
 function menuHtml() {
   const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
   return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje i trolejbusy</p>
@@ -498,6 +518,7 @@ function menuHtml() {
       ${tile('theme', 'Kolory', 'data-set="palette"', PALETTES[palette])}
       ${tile('theme', 'Motyw', 'data-set="theme"', dark ? 'ciemny' : 'jasny')}
       ${tile('stop', 'Przystanki na mapie', 'data-set="stops"', showStops ? 'widoczne' : 'ukryte')}
+      ${tile('label', 'Automaty biletowe', 'data-set="tickets"', showTickets ? 'widoczne' : 'ukryte')}
       ${tile('time', 'Nie wygaszaj ekranu', 'data-set="awake"', !('wakeLock' in navigator) ? 'niedostępne' : awake ? 'włączone' : 'wyłączone')}
     </div>
     <p class="muted">Dane: ZTM w Gdańsku i otwarte dane Gdyni (CC BY). Mapa: OpenStreetMap.</p>`;
@@ -509,6 +530,7 @@ function changeSetting(k) {
   if (k === 'dep') { depMode = depMode === 'min' ? 'clock' : 'min'; save('depMode', depMode); }
   if (k === 'palette') { const all = Object.keys(PALETTES); palette = all[(all.indexOf(palette) + 1) % all.length]; save('palette', palette); theme(); }
   if (k === 'awake') { awake = !awake; save('awake', awake); keepAwake(); }
+  if (k === 'tickets') { showTickets = !showTickets; save('showTickets', showTickets); drawTickets(); }
   if (k === 'theme') { dark = !dark; save('dark', dark); theme(); }
   if (k === 'stops') { showStops = !showStops; save('showStops', showStops); drawStops(); }
   // całe Trójmiasto → bieżący widok mapy → moje położenie

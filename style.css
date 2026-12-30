@@ -235,3 +235,6 @@ button.gadd,.gbar button.gadd,.ghead button.gadd,.gman button.gadd{background:va
 .editor .tabs button{font-size:13px;padding-left:2px;padding-right:2px;white-space:nowrap}
 .favveh{display:block;width:100%;background:var(--raised);color:inherit;border-radius:10px;padding:7px;font-size:14px;margin:2px 0}
 .favveh.on{background:var(--pop);color:var(--on-pop);font-weight:700}
+.board{background:var(--card);border-left:4px solid var(--pop);border-radius:8px;padding:8px 10px;margin:6px 0;white-space:normal}
+.ticket{width:26px;height:26px;border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 1px 4px #0008}
+.ticket.off{background:#f59e0b}

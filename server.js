@@ -228,6 +228,4 @@ http.createServer(async (req, res) => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
   for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));
-  // rozkład dla wyszukiwarki połączeń przygotowujemy z góry
-  planner.timetable(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' })).catch(e => console.error('planer', e.message));
 });

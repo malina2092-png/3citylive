@@ -1,20 +1,13 @@
 // Wyszukiwarka połączeń: rozkład obu miast na wybrany dzień i algorytm RAPTOR.
 const gdynia = require('./gdynia');
-const { OFFSET, unzip, split, csv, minutes, services, kind } = gdynia;
+const { OFFSET, unzip, split, csv, eachLine, minutes, services, kind } = gdynia;
 const GTFS = 'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource/30e783e4-2bec-4a7d-bb22-ee3e3b26ca96/download/gtfsgoogle.zip';
 
-let zip, zipAt = 0, zipLoading;
+// Archiwum nie zostaje w pamięci: pobieramy je na czas układania rozkładu.
 async function gdanskFiles() {
-  if (!zip || Date.now() - zipAt > 6 * 3600e3) {
-    zipLoading ||= (async () => {
-      const res = await fetch(GTFS, { signal: AbortSignal.timeout(90000) });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      zip = Buffer.from(await res.arrayBuffer());
-      zipAt = Date.now();
-    })().finally(() => { zipLoading = null; });
-    if (!zip) await zipLoading; else zipLoading.catch(e => console.error('GTFS Gdańska', e.message));
-  }
-  return unzip(zip);
+  const res = await fetch(GTFS, { signal: AbortSignal.timeout(90000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return unzip(Buffer.from(await res.arrayBuffer()));
 }
 
 const shiftDate = (date, n) => new Date(Date.parse(date + 'T12:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
@@ -30,7 +23,7 @@ function addTrip(tt, line, type, head, times, shift) {
   const key = line + '|' + stops.join(',') + '|' + times.map(x => (x[3] ? 1 : 0) + (x[4] ? 2 : 0)).join('');
   let p = tt.byKey.get(key);
   if (!p) tt.byKey.set(key, p = { line, type, stops, noBoard: times.map(x => x[3]), noAlight: times.map(x => x[4]), trips: [] });
-  p.trips.push({ head, arr: times.map(x => x[1] + shift), dep: times.map(x => x[2] + shift) });
+  p.trips.push({ head, arr: Int16Array.from(times, x => x[1] + shift), dep: Int16Array.from(times, x => x[2] + shift) });
 }
 
 function addGdynia(tt, db, date) {
@@ -47,8 +40,6 @@ function addGdynia(tt, db, date) {
   }
 }
 
-const pause = () => new Promise(ok => setImmediate(ok));
-
 async function addGdansk(tt, files, date) {
   const cal = { calendar: [], exceptions: [] }, routes = new Map(), trips = new Map(), index = new Map();
   csv(files, 'calendar.txt', c => cal.calendar.push(c));
@@ -59,22 +50,15 @@ async function addGdansk(tt, files, date) {
   csv(files, 'trips.txt', t => {
     if (days.some(d => d.on.has(t.service_id))) trips.set(t.trip_id, { route: t.route_id, service: t.service_id, head: t.trip_headsign || '', times: [] });
   });
-  // rozkład jest duży: czytamy go linia po linii i co chwilę oddajemy sterowanie serwerowi
-  const text = files['stop_times.txt']();
-  let pos = 0, col = null, count = 0;
-  while (pos < text.length) {
-    let next = text.indexOf('\n', pos);
-    if (next < 0) next = text.length;
-    const line = text.slice(pos, next).replace(/\r$/, '');
-    pos = next + 1;
-    if (!line) continue;
+  // rozkład jest duży: czytamy go strumieniem, linia po linii
+  let col = null;
+  await eachLine(files['stop_times.txt'], line => {
     const c = split(line);
-    if (!col) { col = Object.fromEntries(c.map((h, i) => [h.trim(), i])); continue; }
-    if (++count % 20000 === 0) await pause();
+    if (!col) { col = Object.fromEntries(c.map((h, i) => [h.trim(), i])); return; }
     const t = trips.get(c[col.trip_id]), stop = index.get(c[col.stop_id]);
-    if (!t || stop === undefined) continue;
+    if (!t || stop === undefined) return;
     t.times.push([Number(c[col.stop_sequence]), stop, minutes(c[col.arrival_time]), minutes(c[col.departure_time]), c[col.pickup_type] === '1', c[col.drop_off_type] === '1']);
-  }
+  });
   for (const t of trips.values()) {
     if (t.times.length < 2) continue;
     t.times.sort((a, b) => a[0] - b[0]);
@@ -110,11 +94,13 @@ function finish(tt) {
 }
 
 const tables = new Map();
+let building = Promise.resolve();
 function timetable(date) {
   const hit = tables.get(date);
   if (hit && Date.now() - hit.at < (hit.partial ? 60e3 : 6 * 3600e3)) return hit.tt;
   const entry = { at: Date.now(), partial: false };
-  entry.tt = (async () => {
+  // układamy po jednym rozkładzie naraz, żeby nie zabrakło pamięci
+  entry.tt = building.catch(() => {}).then(async () => {
     const tt = { stops: [], stopIndex: new Map(), byKey: new Map(), missing: [] };
     const [gdy, gda] = await Promise.allSettled([
       Promise.race([gdynia.load(), new Promise((ok, no) => setTimeout(no, 20000, new Error('Gdynia nie odpowiada')).unref())]), gdanskFiles()]);
@@ -127,11 +113,11 @@ function timetable(date) {
     console.log('planer', date, 'słupki', tt.stops.length, 'trasy', tt.patterns.length, 'kursy', tt.patterns.reduce((n, p) => n + p.trips.length, 0));
     if (!tt.patterns.length) throw new Error('brak rozkładu');
     return tt;
-  })();
+  });
+  building = entry.tt;
   entry.tt.catch(() => tables.delete(date));
-  // pamięć serwera jest mała: trzymamy najwyżej dwa dni
-  tables.delete(date);
-  if (tables.size >= 2) tables.delete(tables.keys().next().value);
+  // pamięć serwera jest mała: trzymamy tylko ostatnio szukany dzień
+  tables.clear();
   tables.set(date, entry);
   return entry.tt;
 }

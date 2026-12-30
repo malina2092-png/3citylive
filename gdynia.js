@@ -1,6 +1,8 @@
 // Dane Gdyni: rozkład z pliku GTFS (ZIP), pozycje i opóźnienia z API TRISTAR.
 // Wyniki mają ten sam kształt co dane Gdańska, a identyfikatory są przesunięte o OFFSET.
 const zlib = require('zlib');
+const { Readable } = require('stream');
+const { StringDecoder } = require('string_decoder');
 const OFFSET = 5000000;
 const BASE = 'https://api.zdiz.gdynia.pl/pt/';
 
@@ -15,7 +17,10 @@ function unzip(buf) {
     const local = buf.readUInt32LE(p + 42), name = buf.toString('utf8', p + 46, p + 46 + nameLen);
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(start, start + size);
-    files[name.split('/').pop()] = () => (method === 8 ? zlib.inflateRawSync(raw) : raw).toString('utf8').replace(/^\uFEFF/, '');
+    const read = () => (method === 8 ? zlib.inflateRawSync(raw) : raw).toString('utf8').replace(/^\uFEFF/, '');
+    // duże pliki można też czytać po kawałku, bez rozpakowywania całości do pamięci
+    read.stream = () => method === 8 ? Readable.from([raw]).pipe(zlib.createInflateRaw()) : Readable.from([raw]);
+    files[name.split('/').pop()] = read;
     p += 46 + nameLen + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
   }
   return files;
@@ -57,16 +62,39 @@ const clock = m => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
 const ttTime = m => `1899-12-${m >= 1440 ? 31 : 30}T${clock(m)}:00`;
 const kind = t => t === '0' || (t >= 900 && t < 1000) ? 'TRAM' : t === '11' || t === '800' ? 'TROL' : t === '4' ? 'FERRY' : 'BUS';
 
-function parse(buf) {
+// Linie dużego pliku z archiwum, jedna po drugiej.
+async function eachLine(file, each) {
+  let rest = '';
+  const decoder = new StringDecoder('utf8');
+  for await (const chunk of file.stream()) {
+    const lines = (rest + decoder.write(chunk)).split('\n');
+    rest = lines.pop();
+    for (const line of lines) if (line.trim()) each(line.replace(/\r$/, '').replace(/^\uFEFF/, ''));
+  }
+  rest += decoder.end();
+  if (rest.trim()) each(rest.replace(/\r$/, ''));
+}
+
+async function csvStream(files, name, each) {
+  if (!files[name]) return;
+  let head = null;
+  await eachLine(files[name], line => {
+    const cells = split(line);
+    if (!head) head = cells.map(h => h.trim());
+    else each(Object.fromEntries(head.map((h, i) => [h, cells[i]])));
+  });
+}
+
+async function parse(buf) {
   const files = unzip(buf);
   const db = { routes: new Map(), stops: new Map(), trips: new Map(), shapes: new Map(), calendar: [], exceptions: [], patterns: new Map() };
   csv(files, 'routes.txt', r => db.routes.set(r.route_id, { id: OFFSET + Number(r.route_id), line: r.route_short_name, name: r.route_long_name || '', type: kind(r.route_type), city: 'gdy' }));
   csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: s.stop_name, code: '', /* stop_code (np. 15.15) to numer wewnętrzny, nie pokazujemy go */ lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
   csv(files, 'trips.txt', t => db.trips.set(t.trip_id, { route: t.route_id, service: t.service_id, headsign: t.trip_headsign || '', shape: t.shape_id, brigade: t.block_id || t.trip_id, direction: t.direction_id, times: [] }));
-  csv(files, 'stop_times.txt', r => db.trips.get(r.trip_id)?.times.push([r.stop_id, Number(r.stop_sequence), minutes(r.arrival_time), minutes(r.departure_time), r.pickup_type === '3' || r.drop_off_type === '3']));
+  await csvStream(files, 'stop_times.txt', r => db.trips.get(r.trip_id)?.times.push([r.stop_id, Number(r.stop_sequence), minutes(r.arrival_time), minutes(r.departure_time), r.pickup_type === '3' || r.drop_off_type === '3']));
   csv(files, 'calendar.txt', c => db.calendar.push(c));
   csv(files, 'calendar_dates.txt', c => db.exceptions.push(c));
-  csv(files, 'shapes.txt', s => {
+  await csvStream(files, 'shapes.txt', s => {
     if (!db.shapes.has(s.shape_id)) db.shapes.set(s.shape_id, []);
     db.shapes.get(s.shape_id).push([Number(s.shape_pt_sequence), Number(s.shape_pt_lat), Number(s.shape_pt_lon)]);
   });
@@ -96,7 +124,7 @@ async function load() {
       try {
         const res = await fetch(BASE + 'gtfs.zip', { signal: AbortSignal.timeout(90000) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        cached = parse(Buffer.from(await res.arrayBuffer()));
+        cached = await parse(Buffer.from(await res.arrayBuffer()));
         break;
       } catch (e) {
         console.error(`GTFS Gdyni, próba ${attempt}:`, e.message, e.cause?.code || '');
@@ -215,4 +243,4 @@ async function departures(stopId) {
   return { departures: out.sort((a, b) => a.estimatedTime.localeCompare(b.estimatedTime)).slice(0, 60) };
 }
 
-module.exports = { OFFSET, load, stopTimes, shape, vehicles, departures, unzip, split, csv, minutes, services, kind };
+module.exports = { OFFSET, load, stopTimes, shape, vehicles, departures, unzip, split, csv, eachLine, minutes, services, kind };

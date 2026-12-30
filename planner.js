@@ -227,7 +227,7 @@ function search(tt, a, b, start, transfers, speed) {
   if (!from.size || !to.size) return [];
   const found = new Map();
   let time = start;
-  for (let step = 0; step < 6 && found.size < 8 && time < start + 24 * 60; step++) {
+  for (let step = 0; step < 12 && found.size < 16 && time < start + 24 * 60; step++) {
     const rounds = raptor(tt, from, to, time, transfers + 1, speed);
     let next = Infinity;
     rounds.forEach((round, k) => {
@@ -246,7 +246,7 @@ function search(tt, a, b, start, transfers, speed) {
   // odrzucamy połączenia wyraźnie gorsze: wcześniejszy start, późniejszy przyjazd i nie mniej przesiadek
   return list.filter(x => !list.some(y => y !== x && y.dep >= x.dep && y.arr <= x.arr && y.transfers <= x.transfers &&
       (y.dep > x.dep || y.arr < x.arr || y.transfers < x.transfers)))
-    .sort((x, y) => x.dep - y.dep || x.arr - y.arr).slice(0, 6);
+    .sort((x, y) => x.dep - y.dep || x.arr - y.arr).slice(0, 12);
 }
 
 async function plan(q) {

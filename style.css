@@ -281,3 +281,4 @@ body.dark .popts input{color-scheme:dark}
 .jlines{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .leg{padding:10px 14px;border-top:1px solid var(--line);line-height:1.7}
 .leg.walk{color:var(--muted)}
+.more{width:100%;padding:12px;margin-bottom:10px}

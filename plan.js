@@ -1,9 +1,9 @@
 // Zakładka Połączenia: skąd, dokąd, opcje i wyniki.
 let trip = load('trip', { from: null, to: null });
 const tripOpts = load('tripOpts', { transfers: 2, walk: 'normal' });
-let tripWhen = { date: '', time: '' }, tripResult = null, tripError = '', tripBusy = false, tripOpen = null, tripToken = 0;
+let tripWhen = { date: '', time: '' }, tripResult = null, tripError = '', tripBusy = false, tripOpen = null, tripToken = 0, tripMore = '', tripQuery = null;
 const WALK = { slow: 'wolno', normal: 'normalnie', fast: 'szybko' };
-const hhmm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const hhmm = m => `${String((Math.floor(m / 60) % 24 + 24) % 24).padStart(2, '0')}:${String((m % 60 + 60) % 60).padStart(2, '0')}`;
 const nowTime = () => new Date().toLocaleTimeString('sv-SE', { timeZone: 'Europe/Warsaw' }).slice(0, 5);
 
 // Przystanki o tej samej nazwie to jedna pozycja na liście.
@@ -39,7 +39,7 @@ function planPage() {
 const legBadge = l => `<span class="badge ${typeClass(l.type)}">${typeIcon(l.type)} ${esc(l.line)}</span>`;
 function journeyHtml(j, i) {
   const open = tripOpen === i, long = j.arr - j.dep;
-  const day = j.dep >= 1440 ? '<span class="chip">następny dzień</span>' : '';
+  const day = j.dep >= 1440 ? '<span class="chip">następny dzień</span>' : j.dep < 0 ? '<span class="chip">poprzedni dzień</span>' : '';
   const walk = (min, text) => min ? `<div class="leg walk">🚶 ${min} min ${text}</div>` : '';
   const legs = () => walk(j.startWalk, 'do przystanku') + j.legs.map(l => l.walk !== undefined ? walk(l.walk, 'przejścia na przesiadkę')
     : `<div class="leg">${legBadge(l)} <span class="muted">kier. ${esc(l.head)}</span>
@@ -58,8 +58,9 @@ function resultsHtml() {
   if (tripError) return `<p>${esc(tripError)}</p>`;
   if (!tripResult) return '';
   const missing = tripResult.missing?.length ? `<p class="muted">Brak teraz rozkładu: ${esc(tripResult.missing.join(', '))}. Wyniki są niepełne.</p>` : '';
-  return missing + (tripResult.journeys.map(journeyHtml).join('') || '<p>Nie znaleziono połączenia. Spróbuj innej godziny albo więcej przesiadek.</p>') +
-    (tripResult.journeys.length ? '<p class="muted">Godziny według rozkładu, bez opóźnień.</p>' : '');
+  const more = (k, text) => tripResult.journeys.length ? `<button class="ghost more" data-p="${k}" ${tripMore ? 'disabled' : ''}>${tripMore === k ? 'Szukam…' : text}</button>` : '';
+  return missing + more('earlier', '↑ Wcześniejsze połączenia') + (tripResult.journeys.map(journeyHtml).join('') || '<p>Nie znaleziono połączenia. Spróbuj innej godziny albo więcej przesiadek.</p>') +
+    more('later', '↓ Późniejsze połączenia') + (tripResult.journeys.length ? '<p class="muted">Godziny według rozkładu, bez opóźnień.</p>' : '');
 }
 const showResults = () => { const box = $('results'); if (box) box.innerHTML = resultsHtml(); };
 
@@ -67,22 +68,55 @@ async function findTrip() {
   tripError = ''; tripOpen = null;
   if (!trip.from || !trip.to) { tripError = 'Wybierz z listy, skąd i dokąd chcesz jechać.'; tripResult = null; return showResults(); }
   const mine = ++tripToken;
-  tripBusy = true; tripResult = null; showResults();
+  tripBusy = true; tripMore = ''; tripResult = null; showResults();
   const at = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, stopName = p => p.here ? '' : p.name;
-  const q = new URLSearchParams({ from: at(trip.from), fromName: stopName(trip.from), to: at(trip.to), toName: stopName(trip.to),
-    date: tripWhen.date || today(), time: tripWhen.time || nowTime(), ...tripOpts });
+  const date = tripWhen.date || today();
+  tripQuery = { from: at(trip.from), fromName: stopName(trip.from), to: at(trip.to), toName: stopName(trip.to), ...tripOpts };
   try {
-    const r = await fetch('api/gda-plan?' + q, { signal: AbortSignal.timeout?.(120000) });
-    if (!r.ok) throw new Error(r.status);
-    const data = await r.json();
+    const data = await askPlan(date, tripWhen.time || nowTime());
     if (mine !== tripToken) return;
-    tripResult = data;
+    tripResult = { ...data, date };
   } catch (e) {
     console.error(e);
     if (mine !== tripToken) return;
     tripError = 'Nie udało się wyszukać. Spróbuj za chwilę.';
   }
   tripBusy = false; showResults();
+}
+
+async function askPlan(date, time) {
+  const r = await fetch('api/gda-plan?' + new URLSearchParams({ ...tripQuery, date, time }), { signal: AbortSignal.timeout?.(120000) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+// Godziny w wynikach to minuty od północy pierwszego wyszukanego dnia (mogą wyjść poza dobę).
+const journeyKey = j => j.legs.filter(l => l.line).map(l => l.line + '@' + l.dep).join('>');
+async function moreTrips(way) {
+  const list = tripResult?.journeys;
+  if (tripMore || !list?.length) return;
+  const later = way === 'later', edge = later ? list.at(-1).dep + 1 : list[0].dep - 60;
+  const days = Math.floor(edge / 1440), date = new Date(Date.parse(tripResult.date + 'T12:00:00Z') + days * 86400e3).toISOString().slice(0, 10);
+  const mine = tripToken, openKey = tripOpen === null ? null : journeyKey(list[tripOpen]);
+  tripMore = way; showResults();
+  try {
+    const data = await askPlan(date, hhmm(edge));
+    if (mine !== tripToken) return;
+    const shift = days * 1440, seen = new Set(list.map(journeyKey));
+    for (const j of data.journeys) {
+      j.dep += shift; j.arr += shift;
+      for (const l of j.legs) if (l.line) { l.dep += shift; l.arr += shift; l.via.forEach(v => v[1] += shift); }
+      // wcześniejsze: tylko te, które naprawdę ruszają przed dotychczas pierwszym
+      if (!seen.has(journeyKey(j)) && (later || j.dep < list[0].dep)) list.push(j);
+    }
+    list.sort((a, b) => a.dep - b.dep || a.arr - b.arr);
+  } catch (e) {
+    console.error(e);
+    if (mine === tripToken) $('status').textContent = 'Nie udało się pobrać kolejnych połączeń';
+  }
+  if (mine !== tripToken) return;
+  tripOpen = openKey === null ? null : list.findIndex(j => journeyKey(j) === openKey);
+  tripMore = ''; showResults();
 }
 
 const redrawPlan = () => { $('page').innerHTML = planPage(); };
@@ -94,6 +128,7 @@ function planClick(d) {
   if (d.p === 'walk') { tripOpts.walk = { slow: 'normal', normal: 'fast', fast: 'slow' }[tripOpts.walk]; save('tripOpts', tripOpts); return redrawPlan(); }
   if (d.p === 'open') { tripOpen = tripOpen === Number(d.i) ? null : Number(d.i); return showResults(); }
   if (d.p === 'search') return findTrip();
+  if (d.p === 'earlier' || d.p === 'later') return moreTrips(d.p);
   if (d.p === 'pick') { setPlace(d.k, placeList(d.q)[Number(d.i)] || trip[d.k]); return redrawPlan(); }
   if (d.p === 'here') navigator.geolocation.getCurrentPosition(
     g => { setPlace(d.k, { name: 'Moje położenie', here: true, lat: g.coords.latitude, lon: g.coords.longitude }); if (tab === 'plan') redrawPlan(); },

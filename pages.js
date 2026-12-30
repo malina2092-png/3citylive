@@ -1,6 +1,6 @@
 // Panel przystanku i zakładka Rozkłady.
 let routes = null, stopLineIds = null, miniMap = null;
-let tableDeps = [], view = { name: 'lines' }, lineSearch = '', typeFilter = '', stopSearch = '', viewToken = 0, stopTab = 'dep';
+let tableDeps = [], view = { name: 'lines' }, lineSearch = '', typeFilter = 'TRAM', stopSearch = '', viewToken = 0, stopTab = 'dep';
 
 // Jedna linia = jedna pozycja, nawet gdy w danych ma kilka numerów trasy.
 const getRoutes = async () => {
@@ -178,9 +178,11 @@ async function renderTimes() {
       stopResults();
     } else if (v.name === 'lines') {
       const list = await getRoutes();
-      if (put(subTabs('lines') + `<input id="lq" type="search" placeholder="Wpisz linię" value="${esc(lineSearch)}">
-        <div class="types">${[['TRAM', icons.tram + ' Tramwaje'], ['BUS', icons.bus + ' Autobusy'], ['TROL', 'Trolejbusy'], ['FERRY', 'Promy']].map(([k, n]) => `<button data-type="${k}" class="${typeFilter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-        <div class="grid" id="grid"></div>`)) lineGrid(list);
+      const types = [['TRAM', icons.tram, 'Tramwaje'], ['BUS', icons.bus, 'Autobusy'], ['TROL', icons.bus, 'Trolejbusy'], ['FERRY', '⛴', 'Promy']]
+        .filter(([k]) => list.some(r => r.type === k));
+      if (put(subTabs('lines') + `<input id="lq" type="search" placeholder="Wyszukaj linię…" value="${esc(lineSearch)}">
+        <div class="types">${types.map(([k, icon, n]) => `<button data-type="${k}">${icon} ${n}</button>`).join('')}</div>
+        <div id="grid"></div>`)) lineGrid(list);
     } else if (v.name === 'line') await renderLine(v, put);
     else await renderTable(v, put);
   } catch (e) {
@@ -189,10 +191,15 @@ async function renderTimes() {
   }
 }
 
+// Linie wybranego rodzaju, osobno dla każdego organizatora. Wyszukiwanie obejmuje wszystkie rodzaje.
 function lineGrid(list) {
   const q = lineSearch.trim().toUpperCase();
-  $('grid').innerHTML = list.filter(r => (!typeFilter || r.type === typeFilter) && r.line.toUpperCase().startsWith(q))
-    .map(r => `<button class="${typeClass(r.type)}" data-route="${Number(r.id)}">${typeIcon(r.type)} ${esc(r.line)}</button>`).join('') || '<p>Brak takiej linii.</p>';
+  const found = list.filter(r => q ? r.line.toUpperCase().startsWith(q) : r.type === typeFilter);
+  $('tv').querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', !q && b.dataset.type === typeFilter));
+  $('grid').innerHTML = [['gda', 'ZTM Gdańsk'], ['gdy', 'ZKM Gdynia']].map(([city, name]) => {
+    const own = found.filter(r => (r.city || 'gda') === city);
+    return own.length ? `<h3>${name}</h3><div class="grid">${own.map(r => `<button data-route="${Number(r.id)}">${esc(r.line)}</button>`).join('')}</div>` : '';
+  }).join('') || '<p>Brak takiej linii.</p>';
 }
 
 function stopResults() {
@@ -311,7 +318,10 @@ function timesClick(d) {
     return;
   }
   if (d.view) view = d.view === 'back' && previousLine ? previousLine : { name: d.view === 'stops' ? 'stops' : 'lines' };
-  else if (d.type) typeFilter = typeFilter === d.type ? '' : d.type;
+  else if (d.type) {
+    typeFilter = d.type; lineSearch = ''; $('lq').value = '';
+    return lineGrid(routes);
+  }
   else if (d.route) view = { name: 'line', routeId: Number(d.route) };
   else if (d.day) view = { ...view, type: d.day };
   else if (d.table) {

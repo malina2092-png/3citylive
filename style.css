@@ -253,3 +253,11 @@ button.gadd,.gbar button.gadd,.ghead button.gadd,.gman button.gadd{background:va
 .vkit .yes{background:var(--card);border-color:var(--pop)}
 .vkit .no{color:var(--muted);text-decoration:line-through;opacity:.6}
 .more{display:block;width:100%;background:var(--raised);color:inherit;border-radius:12px;padding:12px;font-weight:700;margin:4px 0 10px}
+/* rozkłady: zakładki rodzajów i kafelki linii */
+#tv .types{display:flex;gap:0;overflow-x:auto;border-bottom:1px solid var(--line);margin:6px 0 4px;flex-wrap:nowrap}
+#tv .types button{flex:1 0 auto;background:none;color:inherit;border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 8px;white-space:nowrap}
+#tv .types button.on{outline:none;color:var(--hi);border-bottom-color:var(--hi);font-weight:700;background:none}
+#grid h3{margin:16px 0 8px}
+#grid .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:12px 10px}
+#grid .grid button{background:none;color:inherit;border:1.5px solid var(--edge);border-radius:10px;padding:10px 2px;font-weight:700;font-size:16px}
+#tv #lq{width:100%;box-sizing:border-box;border-radius:14px;padding:13px 16px}

@@ -630,12 +630,23 @@ async function showTab(t) {
   if (t === 'find') return vehicleResults();
   if (t === 'favs') return groupResults();
   if (t !== 'msgs') return;
-  try {
-    const d = await api('gda-messages');
-    const html = (d.results || []).map(m => typeof m === 'string' ? `<article>${esc(plain(m))}</article>`
-      : `<article>${m.title ? `<b>${esc(plain(m.title))}</b>\n` : ''}${m.lineNumbers?.length ? 'Linie: ' + esc(m.lineNumbers.join(', ')) + '\n' : ''}${esc(plain(m.content || m.summary))}</article>`).join('');
-    if (tab === 'msgs') $('msgs').innerHTML = html || 'Brak komunikatów.';
-  } catch { if (tab === 'msgs') $('msgs').textContent = 'Nie udało się pobrać komunikatów.'; }
+  // komunikaty ze strony ZTM i napisy z tablic na przystankach
+  const [news, boards] = await Promise.allSettled([api('gda-messages'), api('gda-boards')]);
+  if (tab !== 'msgs') return;
+  const own = news.status !== 'fulfilled' ? '<p>Nie udało się pobrać komunikatów.</p>'
+    : news.value.results.map(m => `<article>${m.title ? `<b>${esc(plain(m.title))}</b>\n` : ''}${m.lineNumbers.length ? 'Linie: ' + esc(m.lineNumbers.join(', ')) + '\n' : ''}${esc(plain(m.content))}</article>`).join('')
+      || '<p class="muted">ZTM nie ma teraz żadnych komunikatów o utrudnieniach.</p>';
+  const texts = new Map();
+  if (boards.status === 'fulfilled') for (const [id, list] of Object.entries(boards.value))
+    for (const text of list) {
+      if (!texts.has(text)) texts.set(text, new Set());
+      if (stopById[id]) texts.get(text).add(stopById[id].name.replace(/\s+\d\d$/, ''));
+    }
+  const shown = [...texts].map(([text, names]) => {
+    const list = [...names].sort((a, b) => a.localeCompare(b, 'pl'));
+    return `<article>${esc(plain(text))}${list.length ? `\n<span class="muted">${esc(list.slice(0, 5).join(', '))}${list.length > 5 ? ` i ${list.length - 5} innych` : ''}</span>` : ''}</article>`;
+  }).join('');
+  $('msgs').innerHTML = own + (shown ? '<h3>Na tablicach przystankowych</h3>' + shown : '');
 }
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
 $('page').onclick = e => {

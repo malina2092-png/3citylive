@@ -633,7 +633,7 @@ async function showTab(t) {
   try {
     const d = await api('gda-messages');
     const html = (d.results || []).map(m => typeof m === 'string' ? `<article>${esc(plain(m))}</article>`
-      : `<article><b>${esc(plain(m.title))}</b>\n${m.lineNumbers?.length ? 'Linie: ' + esc(m.lineNumbers.join(', ')) + '\n' : ''}${esc(plain(m.content || m.summary))}</article>`).join('');
+      : `<article>${m.title ? `<b>${esc(plain(m.title))}</b>\n` : ''}${m.lineNumbers?.length ? 'Linie: ' + esc(m.lineNumbers.join(', ')) + '\n' : ''}${esc(plain(m.content || m.summary))}</article>`).join('');
     if (tab === 'msgs') $('msgs').innerHTML = html || 'Brak komunikatów.';
   } catch { if (tab === 'msgs') $('msgs').textContent = 'Nie udało się pobrać komunikatów.'; }
 }

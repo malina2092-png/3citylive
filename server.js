@@ -54,6 +54,18 @@ async function gdyDepartures(stopId) {
     .sort((x, y) => new Date(x.estimatedTime) - new Date(y.estimatedTime)).slice(0, 60) };
 }
 
+// Komunikaty ZTM przychodzą w różnych kształtach (lista, tekst HTML, stara wersja
+// z polskimi nazwami pól), więc sprowadzamy je do jednej listy.
+function messages(data) {
+  console.log('komunikaty ZTM, źródło:', JSON.stringify(data).slice(0, 700));
+  const raw = data?.results ?? data?.komunikaty ?? [];
+  const lines = html => String(html ?? '').replace(/<\s*(br|\/p|\/li|\/div|\/h\d|\/tr)[^>]*>/gi, '$&\n');
+  const results = (Array.isArray(raw) ? raw : [raw]).map(m => typeof m === 'string' ? { title: '', content: lines(m), lineNumbers: [] }
+    : { title: m?.title || m?.tytul || '', content: lines(m?.content || m?.tresc || m?.summary), lineNumbers: [m?.lineNumbers ?? []].flat() })
+    .filter(m => m.title || m.content.trim());
+  return { results };
+}
+
 // Komunikaty z tablic, przypisane do przystanków przez listę tablic.
 async function stopBoards() {
   const [msgs, list] = await Promise.all([get('http://ckan2.multimediagdansk.pl/displayMessages', 60),
@@ -172,6 +184,7 @@ async function combined(name, q) {
   // otwarcie zakładki przygotowuje rozkład, zanim padnie pytanie o połączenie
   if (name === 'gda-plan' && q('warm')) { warmPlanner(); return '{}'; }
   if (name === 'gda-plan') return JSON.stringify(await planner.plan(q));
+  if (name === 'gda-messages') return get(...SOURCES[name], messages);
   if (name === 'gda-boards') return stopBoards();
   if (name === 'gda-tickets') return ticketMachines();
   if (name === 'gdy-vehicles') return JSON.stringify(await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles']))));
@@ -247,4 +260,5 @@ http.createServer(async (req, res) => {
   for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));
   // chwilę po starcie, żeby najpierw obsłużyć mapę
   setTimeout(warmPlanner, 15000);
+  get(...SOURCES['gda-messages'], messages).catch(e => console.error('komunikaty ZTM', e.message));
 });

@@ -63,10 +63,11 @@ async function loadVehicles() {
       lat: v.lat, lon: v.lon, headsign: v.headsign, time: v.generated, dir: v.direction, service: v.vehicleService,
       routeId: v.routeId, tripId: v.tripId, startClock: v.startClock, date: v.date, type: v.type });
   else failed.push('Gdynia');
+  const waking = gdy.value?.loading;
   vehicles = next;
   if (sel) sel = vehicles.find(v => v.key === sel.key) || sel;
   draw();
-  $('status').textContent = `Pojazdy: ${vehicles.length} · ${hm(Date.now())}` + (failed.length ? ` · brak danych: ${failed.join(', ')}` : '');
+  $('status').textContent = `Pojazdy: ${vehicles.length} · ${hm(Date.now())}` + (failed.length ? ` · brak danych: ${failed.join(', ')}` : '') + (waking ? ' · Gdynia się wczytuje…' : '');
 }
 
 function draw() {

@@ -87,17 +87,15 @@ async function csvStream(files, name, each) {
 
 async function parse(buf) {
   const files = unzip(buf);
-  const db = { routes: new Map(), stops: new Map(), trips: new Map(), shapes: new Map(), calendar: [], exceptions: [], patterns: new Map() };
+  const db = { routes: new Map(), stops: new Map(), trips: new Map(), shapes: null, calendar: [], exceptions: [], patterns: new Map() };
   csv(files, 'routes.txt', r => db.routes.set(r.route_id, { id: OFFSET + Number(r.route_id), line: r.route_short_name, name: r.route_long_name || '', type: kind(r.route_type), city: 'gdy' }));
   csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: s.stop_name, code: '', /* stop_code (np. 15.15) to numer wewnętrzny, nie pokazujemy go */ lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
   csv(files, 'trips.txt', t => db.trips.set(t.trip_id, { route: t.route_id, service: t.service_id, headsign: t.trip_headsign || '', shape: t.shape_id, brigade: t.block_id || t.trip_id, direction: t.direction_id, times: [] }));
   await csvStream(files, 'stop_times.txt', r => db.trips.get(r.trip_id)?.times.push([r.stop_id, Number(r.stop_sequence), minutes(r.arrival_time), minutes(r.departure_time), r.pickup_type === '3' || r.drop_off_type === '3']));
   csv(files, 'calendar.txt', c => db.calendar.push(c));
   csv(files, 'calendar_dates.txt', c => db.exceptions.push(c));
-  await csvStream(files, 'shapes.txt', s => {
-    if (!db.shapes.has(s.shape_id)) db.shapes.set(s.shape_id, []);
-    db.shapes.get(s.shape_id).push([Number(s.shape_pt_sequence), Number(s.shape_pt_lat), Number(s.shape_pt_lon)]);
-  });
+  // kształty tras to największy plik: czytamy je dopiero, gdy ktoś o trasę zapyta
+  db.shapeFile = files;
   db.stopLines = {};
   const lines = {};
   for (const t of db.trips.values()) {
@@ -156,10 +154,20 @@ async function stopTimes(routeId, date) {
   return { stopTimes: rows };
 }
 
+async function readShapes(db) {
+  const shapes = new Map();
+  await csvStream(db.shapeFile, 'shapes.txt', s => {
+    if (!shapes.has(s.shape_id)) shapes.set(s.shape_id, []);
+    shapes.get(s.shape_id).push([Number(s.shape_pt_sequence), Number(s.shape_pt_lat), Number(s.shape_pt_lon)]);
+  });
+  return shapes;
+}
+
 async function shape(tripId) {
   const db = await load(), t = db.variants.get(tripId);
   if (!t) throw new Error('nieznany wariant trasy');
-  const points = db.shapes.get(t.shape)?.slice().sort((a, b) => a[0] - b[0]).map(p => [p[1], p[2]]);
+  db.shapes ||= readShapes(db).catch(e => { db.shapes = null; throw e; });
+  const points = (await db.shapes).get(t.shape)?.slice().sort((a, b) => a[0] - b[0]).map(p => [p[1], p[2]]);
   return { coordinates: points || t.times.map(([s]) => db.stops.get(s)).filter(Boolean).map(s => [s.lat, s.lon]) };
 }
 
@@ -189,7 +197,10 @@ function finder(db) {
 }
 
 async function vehicles(feed) {
-  const db = await load().catch(e => { console.error(e.message); return null; });
+  // nie czekamy minuty na rozkład: aplikacja dostaje informację i pyta ponownie
+  const late = new Promise(ok => setTimeout(ok, 8000, null).unref());
+  const db = cached || await Promise.race([load().catch(e => { console.error(e.message); return null; }), late]);
+  if (!db) return { vehicles: [], loading: true };
   const find = db && finder(db);
   return { vehicles: (feed.entity || []).filter(e => !e.is_deleted && e.vehicle?.position).map(({ vehicle: v }) => {
     const d = v.trip?.start_date, date = /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : undefined;

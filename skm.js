@@ -1,6 +1,7 @@
 // PKP SKM w Trójmieście: rozkład z otwartego pliku GTFS (CC BY 4.0), bez pozycji na żywo.
 // Wyniki mają ten sam kształt co dane Gdańska, a identyfikatory są przesunięte o OFFSET.
-const { unzip, csv, minutes, services } = require('./gdynia');
+const gdynia = require('./gdynia');
+const { unzip, csv, minutes, services } = gdynia;
 const OFFSET = 8000000;
 const GTFS = 'https://www.skm.pkp.pl/gtfs-mi-kpd.zip';
 
@@ -46,6 +47,8 @@ async function load() {
   // po błędzie nie pobieramy dużego pliku przy każdym zapytaniu
   if (Date.now() - failedAt < 5 * 60e3) { if (cached) return cached; throw new Error('SKM chwilowo niedostępne'); }
   loading ||= (async () => {
+    // serwer ma mały procesor: najpierw Gdynia, potem pociągi
+    await gdynia.load().catch(() => {});
     const res = await fetch(GTFS, { signal: AbortSignal.timeout(90000) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     cached = parse(Buffer.from(await res.arrayBuffer()));

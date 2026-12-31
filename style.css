@@ -65,7 +65,7 @@ svg:not(.leaflet-zoom-animated){width:1.1em;height:1.1em;fill:currentColor;verti
 .line .row::before{content:"";position:absolute;left:9px;top:0;bottom:0;width:4px;background:#1d4ed8}
 .line i{position:absolute;left:3px;top:50%;margin-top:-8px;width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid #1d4ed8}
 .when{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
-.t-trol{--c:#22c55e}.t-tram{--c:#3b82f6}.t-bus{--c:#14b8a6}.t-ferry{--c:#a855f7}
+.t-trol{--c:#22c55e}.t-tram{--c:#3b82f6}.t-bus{--c:#14b8a6}.t-ferry{--c:#a855f7}.t-rail{--c:#e9b800}.badge.t-rail{background:#e9b800;color:#083277}
 .badge.t-bus{background:#0f766e}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .grid button{background:none;border:1px solid var(--c);padding:12px}
@@ -306,5 +306,5 @@ body.dark .bdate input{color-scheme:dark}
 .line .row .chip.late,.p-green .line .row .chip.late{background:none;color:#ff8a5c}
 .line .row.target{background:color-mix(in srgb,var(--pop) 18%,transparent);box-shadow:none}
 .line .when>b{color:var(--hi)}
-/* pojazd na liście przystanków: małe kółko z numerem linii */
-.line .here span{border-radius:50%;font-size:12px;font-weight:800;line-height:1;letter-spacing:-.02em}
+/* pojazd na liście przystanków: ikonka w kółku */
+.line .here span{border-radius:50%;font-size:17px}

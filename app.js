@@ -24,6 +24,7 @@ const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const icons = {
   bus: svg('<path d="M5 4h14a1 1 0 011 1v12H4V5a1 1 0 011-1zm1 3v5h12V7zM6 18h3v2H6zm9 0h3v2h-3z"/>'),
   tram: svg('<path d="M8 2h8v2h-3v1h3a3 3 0 013 3v8a3 3 0 01-3 3l2 3h-2l-2-3h-4l-2 3H6l2-3a3 3 0 01-3-3V8a3 3 0 013-3h3V4H8zm-1 7v4h10V9z"/>'),
+  train: svg('<path d="M7 2h10a3 3 0 013 3v10a3 3 0 01-3 3l2 4h-2.300l-1.500-3H8.800l-1.500 3H5l2-4a3 3 0 01-3-3V5a3 3 0 013-3zM6 6v5h12V6zm2.500 7.500a1.500 1.500 0 100 3 1.500 1.500 0 000-3zm7 0a1.500 1.500 0 100 3 1.500 1.500 0 000-3z"/>'),
   timetable: svg('<path d="M5 4h14v17H5zm2 5v2h10V9zm0 4v2h10v-2zm0 4v2h6v-2z"/>'),
 };
 const fleetOf = v => v.city === 'gda' ? fleet[v.code] : null;
@@ -213,7 +214,7 @@ function routeHtml(v, runs) {
   const stands = at?.atStop && next.length;
   const part = !next.length ? 0 : stands || from < 0 ? 1 : at?.part ?? .5;
   const move = travel(v, from, part, !stands && from >= 0 ? at?.length : 0);
-  const bus = `<div class="here"><span data-to="${move.to}" data-ms="${move.ms}" style="top:${iconTop(move.from)}">${esc(v.line)}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
+  const bus = `<div class="here"><span data-to="${move.to}" data-ms="${move.ms}" style="top:${iconTop(move.from)}">${icons[kind(v)]}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
   return '<div class="line">' + (from >= 0 ? row(all[from], true, 'Poprzedni') : '') + bus +
     next.map((r, i) => row(r, false, i || stands ? '' : 'Następny', !i)).join('') + '</div>';
 }
@@ -507,7 +508,7 @@ drawTickets();
 
 function menuHtml() {
   const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
-  return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje i trolejbusy</p>
+  return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje, trolejbusy i SKM</p>
     <div class="tiles">${[['map', 'Mapa', 'map'], ['star', 'Ulubione', 'favs'], ['alert', 'Komunikaty', 'msgs'], ['table', 'Rozkład jazdy', 'times'],
       ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['chart', 'Statystyki', 'stats']]
       .map(([i, n, go]) => tile(i, n, `data-go="${go}"`)).join('')}</div>
@@ -522,7 +523,7 @@ function menuHtml() {
       ${tile('label', 'Automaty biletowe', 'data-set="tickets"', showTickets ? 'widoczne' : 'ukryte')}
       ${tile('time', 'Nie wygaszaj ekranu', 'data-set="awake"', !('wakeLock' in navigator) ? 'niedostępne' : awake ? 'włączone' : 'wyłączone')}
     </div>
-    <p class="muted">Dane: ZTM w Gdańsku i otwarte dane Gdyni (CC BY). Mapa: OpenStreetMap.</p>`;
+    <p class="muted">Dane: ZTM w Gdańsku, otwarte dane Gdyni i PKP SKM w Trójmieście (CC BY). Mapa: OpenStreetMap.</p>`;
 }
 
 function changeSetting(k) {

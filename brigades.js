@@ -47,7 +47,7 @@ async function findBrig() {
     if (!q) data = { error: 'Wpisz numer linii, np. 8, albo linię i brygadę, np. 8-01.' };
     else {
       const all = (await getRoutes()).filter(r => lineKey(r.line) === q.line), route = all.find(r => (r.city || 'gda') === 'gda');
-      if (!route) data = { error: all.length ? 'Gdynia nie udostępnia numerów brygad, więc są tylko dla linii ZTM Gdańsk.' : 'Nie ma takiej linii.' };
+      if (!route) data = { error: all.length ? 'Brygady są tylko dla linii ZTM Gdańsk.' : 'Nie ma takiej linii.' };
       else {
         const groups = new Map();
         for (const id of route.ids) for (const run of splitRuns(await getTimes(id, date))) {

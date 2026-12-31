@@ -5,6 +5,7 @@ const path = require('path');
 const zlib = require('zlib');
 const gdynia = require('./gdynia');
 const planner = require('./planner');
+const skm = require('./skm');
 
 const CKAN = 'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource';
 const SOURCES = {
@@ -101,7 +102,12 @@ async function allStops() {
     }
     else partial = true;
   } catch (e) { partial = true; console.error('przystanki Gdyni', e.message); }
-  console.log('przystanki po połączeniu:', byId.size, 'na żądanie:', [...byId.values()].filter(s => s.onDemand).length, partial ? '(bez Gdyni)' : '');
+  try {
+    const db = await Promise.race([skm.load(), new Promise(ok => setTimeout(ok, 1500))]);
+    if (db) for (const s of db.stops.values()) byId.set(s.stopId, s);
+    else partial = true;
+  } catch (e) { console.error('przystanki SKM', e.message); }
+  console.log('przystanki po połączeniu:', byId.size, 'na żądanie:', [...byId.values()].filter(s => s.onDemand).length, partial ? '(niepełne)' : '');
   return JSON.stringify({ stops: [...byId.values()], partial });
 }
 
@@ -170,15 +176,20 @@ async function combined(name, q) {
   if (name === 'gda-tickets') return ticketMachines();
   if (name === 'gdy-vehicles') return JSON.stringify(await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles']))));
   if (name === 'gda-routes' || name === 'gda-stoplines') {
-    const [a, b] = await Promise.allSettled([get(...SOURCES[name]), gdynia.load()]);
-    if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
-    for (const r of [a, b]) if (r.status === 'rejected') console.error(name, r.reason.message);
+    const [a, b, c] = await Promise.allSettled([get(...SOURCES[name]), gdynia.load(), skm.load()]);
+    if (a.status === 'rejected' && b.status === 'rejected' && c.status === 'rejected') throw a.reason;
+    for (const r of [a, b, c]) if (r.status === 'rejected') console.error(name, r.reason.message);
     const gda = a.status === 'fulfilled' ? JSON.parse(a.value) : {};
-    const gdy = b.status === 'fulfilled' ? b.value : null;
+    const gdy = b.status === 'fulfilled' ? b.value : null, rail = c.status === 'fulfilled' ? c.value : null;
     return JSON.stringify(name === 'gda-routes'
-      ? { routes: [...gda.routes || [], ...gdy?.routes.values() || []], partial: !gdy || !gda.routes }
-      : { ...gda, ...gdy?.stopLines, partial: !gdy });
+      ? { routes: [...gda.routes || [], ...gdy?.routes.values() || [], ...rail?.routes.values() || []], partial: !gdy || !gda.routes || !rail }
+      : { ...gda, ...gdy?.stopLines, ...rail?.stopLines, partial: !gdy || !rail });
   }
+  // stacje i linie SKM mają własny zakres numerów
+  const rail = k => /^\d{7}$/.test(q(k)) && Number(q(k)) >= skm.OFFSET;
+  if (name === 'gda-departures' && rail('stopId')) return JSON.stringify(await skm.departures(Number(q('stopId'))));
+  if (name === 'gda-stoptimes' && rail('routeId') && /^\d{4}-\d\d-\d\d$/.test(q('date'))) return JSON.stringify(await skm.stopTimes(Number(q('routeId')), q('date')));
+  if (name === 'gda-shape' && rail('routeId')) return JSON.stringify(await skm.shape(Number(q('tripId'))));
   if (name === 'gda-departures' && big('stopId')) return JSON.stringify(await gdyDepartures(Number(q('stopId'))));
   if (name === 'gda-stoptimes' && big('routeId') && /^\d{4}-\d\d-\d\d$/.test(q('date'))) return JSON.stringify(await gdynia.stopTimes(Number(q('routeId')), q('date')));
   if (name === 'gda-shape' && big('routeId')) return JSON.stringify(await gdynia.shape(Number(q('tripId'))));
@@ -232,20 +243,8 @@ http.createServer(async (req, res) => {
 }).listen(process.env.PORT || 3000, () => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
   gdynia.load().catch(e => console.error(e.message));
+  skm.load().catch(e => console.error('SKM', e.message));
   for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));
   // chwilę po starcie, żeby najpierw obsłużyć mapę
   setTimeout(warmPlanner, 15000);
-  // TYMCZASOWE: podgląd budowy rozkładu SKM (usunąć po sprawdzeniu)
-  setTimeout(async () => {
-    try {
-      const res = await fetch('https://www.skm.pkp.pl/gtfs-mi-kpd.zip', { signal: AbortSignal.timeout(60000) });
-      const buf = Buffer.from(await res.arrayBuffer());
-      console.log('SKMDIAG status', res.status, res.headers.get('content-type'), 'bajty', buf.length, res.headers.get('last-modified'));
-      const files = gdynia.unzip(buf);
-      for (const [name, read] of Object.entries(files)) {
-        const lines = read().split('\n');
-        console.log('SKMDIAG', name, 'wierszy', lines.length, JSON.stringify(lines.slice(0, name === 'stops.txt' ? 70 : 5)));
-      }
-    } catch (e) { console.error('SKMDIAG błąd', e.message, e.cause?.code || ''); }
-  }, 5000);
 });

@@ -51,8 +51,8 @@ async function scheduledAt(stopId, date, only, onPart) {
   }));
   return { deps, failed };
 }
-const typeIcon = t => t === 'TRAM' ? icons.tram : icons.bus;
-const typeClass = t => t === 'TRAM' ? 't-tram' : t === 'FERRY' ? 't-ferry' : t === 'TROL' ? 't-trol' : 't-bus';
+const typeIcon = t => t === 'RAIL' ? icons.train : t === 'TRAM' ? icons.tram : icons.bus;
+const typeClass = t => t === 'RAIL' ? 't-rail' : t === 'TRAM' ? 't-tram' : t === 'FERRY' ? 't-ferry' : t === 'TROL' ? 't-trol' : 't-bus';
 
 // ---------- daty rozkładowe ----------
 const HOLIDAYS = ['2026-12-25', '2026-12-26', '2027-01-01', '2027-01-06', '2027-03-28', '2027-03-29', '2027-05-01',
@@ -93,7 +93,7 @@ const features = f => !f ? '' : [['airConditioning', '❄', 'klimatyzacja'], ['w
 function departureCard(x) {
   const live = x.status === 'REALTIME';
   const left = Math.max(0, Math.round((new Date(x.estimatedTime) - Date.now()) / 60000));
-  const city = selStop?.stopId >= 5000000 ? 'gdy' : 'gda';
+  const city = cityOf(selStop?.stopId);
   const code = String(x.vehicleCode);
   // linia ZTM na gdyńskim przystanku (i odwrotnie) ma pojazd z drugiego miasta
   const vehicle = vehicles.find(v => v.city === city && v.code === code) || vehicles.find(v => v.code === code && String(v.line) === String(x.routeShortName));
@@ -185,7 +185,7 @@ async function renderTimes() {
       stopResults();
     } else if (v.name === 'lines') {
       const list = await getRoutes();
-      const types = [['TRAM', icons.tram, 'Tramwaje'], ['BUS', icons.bus, 'Autobusy'], ['TROL', icons.bus, 'Trolejbusy'], ['FERRY', '⛴', 'Promy']]
+      const types = [['TRAM', icons.tram, 'Tramwaje'], ['BUS', icons.bus, 'Autobusy'], ['TROL', icons.bus, 'Trolejbusy'], ['FERRY', '⛴', 'Promy'], ['RAIL', icons.train, 'Pociągi']]
         .filter(([k]) => list.some(r => r.type === k));
       if (put(subTabs('lines') + `<input id="lq" type="search" placeholder="Wyszukaj linię…" value="${esc(lineSearch)}">
         <div class="types">${types.map(([k, icon, n]) => `<button data-type="${k}">${icon} ${n}</button>`).join('')}</div>
@@ -203,7 +203,7 @@ function lineGrid(list) {
   const q = lineSearch.trim().toUpperCase();
   const found = list.filter(r => q ? r.line.toUpperCase().startsWith(q) : r.type === typeFilter);
   $('tv').querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', !q && b.dataset.type === typeFilter));
-  $('grid').innerHTML = [['gda', 'ZTM Gdańsk'], ['gdy', 'ZKM Gdynia']].map(([city, name]) => {
+  $('grid').innerHTML = [['gda', 'ZTM Gdańsk'], ['gdy', 'ZKM Gdynia'], ['skm', 'SKM Trójmiasto']].map(([city, name]) => {
     const own = found.filter(r => (r.city || 'gda') === city);
     return own.length ? `<h3>${name}</h3><div class="grid">${own.map(r => `<button data-route="${Number(r.id)}">${esc(r.line)}</button>`).join('')}</div>` : '';
   }).join('') || '<p>Brak takiej linii.</p>';
@@ -356,14 +356,15 @@ let groups = load('groups', []), draft = null, groupMenu = null, starOpen = load
 const saveGroups = () => save('groups', groups);
 const KINDS = [['stop', 'Przystanki'], ['line', 'Linie'], ['veh', 'Pojazdy']];
 const itemKey = i => i.t === 'stop' ? 'stop:' + i.id : i.t === 'line' ? 'line:' + i.line : `veh:${i.city}:${i.code}`;
-const cityLabel = c => c === 'gdy' ? 'Gdynia' : 'Gdańsk';
+const cityLabel = c => c === 'skm' ? 'SKM' : c === 'gdy' ? 'Gdynia' : 'Gdańsk';
+const cityOf = id => id >= 8000000 ? 'skm' : id >= 5000000 ? 'gdy' : 'gda';
 
 // Wiersz pozycji w grupie; w edytorze zamiast przejścia jest przycisk usuwania.
 function favRow(i, edit) {
   let icon = icons.bus, title = '', sub = '', go = '', state = '';
   if (i.t === 'stop') {
     const s = stopById[i.id];
-    icon = icons.timetable; title = s ? stopName(s) : 'Przystanek'; sub = 'Przystanek · ' + cityLabel(i.id >= 5000000 ? 'gdy' : 'gda'); go = `data-stop="${Number(i.id)}"`;
+    icon = icons.timetable; title = s ? stopName(s) : 'Przystanek'; sub = 'Przystanek · ' + cityLabel(cityOf(i.id)); go = `data-stop="${Number(i.id)}"`;
   } else if (i.t === 'line') {
     const n = vehicles.filter(v => String(v.line).toUpperCase() === i.line).length;
     title = 'Linia ' + i.line; sub = n ? `na trasie: ${n}` : 'teraz nie jedzie'; go = `data-line="${esc(i.line)}"`;
@@ -424,7 +425,7 @@ async function groupResults() {
   if (!q) { box.innerHTML = ''; return; }
   let found = [];
   if (d.tab === 'stop') {
-    found = q.length < 2 ? [] : stops.filter(s => plainText(stopName(s)).includes(q)).map(s => [{ t: 'stop', id: s.stopId }, stopName(s), cityLabel(s.stopId >= 5000000 ? 'gdy' : 'gda')]);
+    found = q.length < 2 ? [] : stops.filter(s => plainText(stopName(s)).includes(q)).map(s => [{ t: 'stop', id: s.stopId }, stopName(s), cityLabel(cityOf(s.stopId))]);
   } else if (d.tab === 'line') {
     let list;
     try { list = await getRoutes(); } catch (e) { console.error(e); box.innerHTML = '<p>Nie udało się pobrać listy linii.</p>'; return; }

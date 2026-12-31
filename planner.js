@@ -1,6 +1,7 @@
 // Wyszukiwarka połączeń: rozkład obu miast na wybrany dzień i algorytm RAPTOR.
 const gdynia = require('./gdynia');
 const { OFFSET, unzip, split, csv, eachLine, minutes, services, kind } = gdynia;
+const skm = require('./skm');
 const GTFS = 'https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource/30e783e4-2bec-4a7d-bb22-ee3e3b26ca96/download/gtfsgoogle.zip';
 
 // Archiwum nie zostaje w pamięci: pobieramy je na czas układania rozkładu.
@@ -68,6 +69,15 @@ async function addGdansk(tt, files, date) {
   }
 }
 
+function addSkm(tt, db, date) {
+  const days = dayShifts(db, date);
+  for (const s of db.stops.values()) tt.stopIndex.set(s.stopId, tt.stops.push({ name: s.name, lat: s.lat, lon: s.lon }) - 1);
+  for (const t of db.trips.values()) for (const { on, shift } of days) {
+    if (!on.has(t.service) || !wanted(t.times[0][3], t.times.at(-1)[2], shift)) continue;
+    addTrip(tt, t.line, 'RAIL', t.head, t.times.map(([s, , arr, dep]) => [tt.stopIndex.get(skm.OFFSET + Number(s)), arr, dep, false, false]), shift);
+  }
+}
+
 // Odległość w metrach (wystarczająco dokładna w skali miasta).
 const meters = (a, b) => Math.hypot((a.lat - b.lat) * 111200, (a.lon - b.lon) * 65000);
 
@@ -123,6 +133,8 @@ function build(date) {
     try {
       addGdynia(tt, await Promise.race([gdyLoad, new Promise((ok, no) => setTimeout(no, 20000, new Error('Gdynia nie odpowiada')).unref())]), date);
     } catch (e) { tt.missing.push('Gdynia'); console.error('planer, Gdynia', e.message); }
+    try { addSkm(tt, await skm.load(), date); }
+    catch (e) { tt.missing.push('SKM'); console.error('planer, SKM', e.message); }
     entry.partial = tt.missing.length > 0;
     finish(tt);
     entry.ready = true;

@@ -15,7 +15,7 @@ const SOURCES = {
   'gda-stoplines': [CKAN + '/3115d29d-b763-4af5-93f6-763b835967d6/download/stopsintrip.json', 3600, data => stopLines(data)],
   'gda-fleet':    ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/baza-pojazdow.json?v=2', 86400],
   'gdy-vehicles': ['https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions', 15],
-  'gda-changes':  ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/znt.json?v=2', 600],
+  'gda-changes':  ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/znt.json?v=1', 600],
   'gda-messages': ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/bsk.json?v=2', 60],
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',

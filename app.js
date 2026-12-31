@@ -558,13 +558,6 @@ function delaysHtml() {
     (list.map(card).join('') || '<p>Teraz nie ma takich pojazdów.</p>');
 }
 
-function brigadesHtml() {
-  const list = vehicles.filter(v => inCity(v) && brigadeNo(v) && v.tripId)
-    .sort((x, y) => byLine(x, y) || String(x.service).localeCompare(String(y.service), 'pl', { numeric: true }));
-  return back('Rozkład brygad') + '<p class="muted">Brygady, które są teraz na trasie. Dotknij, aby zobaczyć wszystkie kursy.</p>' +
-    (list.map(v => vehicleCard(v, '<span>›</span>', 'data-brig="1"')).join('') || '<p>Brak kursujących brygad.</p>');
-}
-
 function statsHtml() {
   const list = vehicles.filter(inCity), known = timed();
   const share = n => known.length ? Math.round(n / known.length * 100) + '%' : '–';
@@ -620,7 +613,6 @@ const pages = {
   msgs: () => '<h2>Komunikaty ZTM Gdańsk</h2><div id="msgs">Ładowanie…</div>',
   menu: () => menuHtml(),
   delays: () => delaysHtml(),
-  brigades: () => brigadesHtml(),
   stats: () => statsHtml(),
 };
 
@@ -647,6 +639,7 @@ $('page').onclick = e => {
   const d = b.dataset;
   if (tab === 'times') return timesClick(d);
   if (tab === 'plan' && d.p) return planClick(d);
+  if (tab === 'brigades' && d.b) return brigClick(d);
   if (d.f) return favClick(d);
   if (d.veh) return showVehicle(d.veh, d.brig ? 'brig' : undefined);
   if (d.go) { showTab(d.go); $('page').scrollTop = 0; return; }
@@ -712,7 +705,9 @@ async function init() {
       if (selStop) renderStop();
       if (tab === 'find') vehicleResults();
       if (tab === 'favs' && !draft) renderFavs();
-      if (['delays', 'brigades', 'stats'].includes(tab)) $('page').innerHTML = pages[tab]();
+      if (['delays', 'stats'].includes(tab)) $('page').innerHTML = pages[tab]();
+      // tylko lista pod polem, żeby nie przerywać pisania
+      if (tab === 'brigades' && !brigQuery.trim()) showBrig();
     } catch (e) { console.error(e); }
     busy = false;
     timer = setTimeout(tick, 15000);

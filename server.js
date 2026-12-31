@@ -19,7 +19,7 @@ const SOURCES = {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const cache = new Map();
-const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'plan.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'plan.js', 'brigades.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 // Zbiera przystanki ze wszystkich list w pliku; nowsza data nadpisuje starszą.
 function slimStops(data) {

@@ -306,3 +306,5 @@ body.dark .bdate input{color-scheme:dark}
 .line .row .chip.late,.p-green .line .row .chip.late{background:none;color:#ff8a5c}
 .line .row.target{background:color-mix(in srgb,var(--pop) 18%,transparent);box-shadow:none}
 .line .when>b{color:var(--hi)}
+/* pojazd na liście przystanków: małe kółko z numerem linii */
+.line .here span{border-radius:50%;font-size:12px;font-weight:800;line-height:1;letter-spacing:-.02em}

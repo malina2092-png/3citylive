@@ -213,7 +213,7 @@ function routeHtml(v, runs) {
   const stands = at?.atStop && next.length;
   const part = !next.length ? 0 : stands || from < 0 ? 1 : at?.part ?? .5;
   const move = travel(v, from, part, !stands && from >= 0 ? at?.length : 0);
-  const bus = `<div class="here"><span data-to="${move.to}" data-ms="${move.ms}" style="top:${iconTop(move.from)}">${icons[kind(v)]}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
+  const bus = `<div class="here"><span data-to="${move.to}" data-ms="${move.ms}" style="top:${iconTop(move.from)}">${esc(v.line)}</span>${at ? '' : '<small>szacunek z rozkładu</small>'}</div>`;
   return '<div class="line">' + (from >= 0 ? row(all[from], true, 'Poprzedni') : '') + bus +
     next.map((r, i) => row(r, false, i || stands ? '' : 'Następny', !i)).join('') + '</div>';
 }

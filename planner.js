@@ -52,10 +52,12 @@ async function addGdansk(tt, files, date) {
     if (days.some(d => d.on.has(t.service_id))) trips.set(t.trip_id, { route: t.route_id, service: t.service_id, head: t.trip_headsign || '', times: [] });
   });
   // rozkład jest duży: czytamy go strumieniem, linia po linii
-  let col = null;
+  let col = null, tripFirst = false;
   await eachLine(files['stop_times.txt'], line => {
+    // większość wierszy to kursy z innych dni: odrzucamy je bez dzielenia na pola
+    if (tripFirst && line[0] !== '"' && !trips.has(line.slice(0, line.indexOf(',')))) return;
     const c = split(line);
-    if (!col) { col = Object.fromEntries(c.map((h, i) => [h.trim(), i])); return; }
+    if (!col) { col = Object.fromEntries(c.map((h, i) => [h.trim(), i])); tripFirst = col.trip_id === 0; return; }
     const t = trips.get(c[col.trip_id]), stop = index.get(c[col.stop_id]);
     if (!t || stop === undefined) return;
     t.times.push([Number(c[col.stop_sequence]), stop, minutes(c[col.arrival_time]), minutes(c[col.departure_time]), c[col.pickup_type] === '1', c[col.drop_off_type] === '1']);
@@ -280,6 +282,8 @@ function search(tt, a, b, start, transfers, speed) {
   // odrzucamy połączenia wyraźnie gorsze: wcześniejszy start, późniejszy przyjazd i nie mniej przesiadek
   return list.filter(x => !list.some(y => y !== x && y.dep >= x.dep && y.arr <= x.arr && y.transfers <= x.transfers &&
       (y.dep > x.dep || y.arr < x.arr || y.transfers < x.transfers)))
+    // dodatkowa przesiadka dla zysku do 3 minut się nie opłaca
+    .filter((x, i, all) => !all.some(y => y.transfers < x.transfers && y.dep >= x.dep && y.arr <= x.arr + 3))
     .sort((x, y) => x.dep - y.dep || x.arr - y.arr).slice(0, 12);
 }
 
@@ -295,7 +299,11 @@ async function plan(q) {
   const transfers = /^[0-3]$/.test(q('transfers')) ? Number(q('transfers')) : 2;
   const speed = { slow: 55, normal: 75, fast: 95 }[q('walk')] || 75; // metrów na minutę
   const tt = await timetable(date), began = Date.now();
-  const journeys = search(tt, a, b, minutes(time), transfers, speed);
+  const key = [a.lat, a.lon, a.name, b.lat, b.lon, b.name, time, transfers, speed].join('|');
+  tt.answers ||= new Map();
+  const journeys = tt.answers.get(key) || search(tt, a, b, minutes(time), transfers, speed);
+  tt.answers.set(key, journeys);
+  if (tt.answers.size > 50) tt.answers.delete(tt.answers.keys().next().value);
   console.log('planer, szukanie', Date.now() - began, 'ms, wyniki', journeys.length);
   return { journeys, missing: tt.missing };
 }

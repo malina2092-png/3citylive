@@ -108,8 +108,21 @@ const stopName = s => s ? `${s.name} ${s.code}` : 'Przystanek';
 const onDemand = r => r.onDemand || stopById[r.stopId]?.onDemand;
 
 function closePanel() { course = null; map.closePopup(); $('panel').classList.remove('big', 'small'); sel = selStop = null; ahead = []; token++; $('panel').hidden = true; routeLayer.clearLayers(); draw(); }
-$('close').onclick = () => { closePanel(); drawStops(); };
-const syncStar = () => { $('pfav').textContent = favs.includes(String((course || sel)?.line).toUpperCase()) ? '★' : '☆'; };
+const vehStar = () => {
+  $('vfav').hidden = !sel;
+  if (!sel) return;
+  const on = isFavVeh(sel);
+  $('vfav').textContent = on ? '★' : '☆';
+  $('vfav').classList.toggle('on', on);
+  $('vfav').setAttribute('aria-label', on ? 'Usuń pojazd z ulubionych' : 'Dodaj pojazd do ulubionych');
+};
+$('vfav').onclick = () => {
+  const v = sel;
+  if (!v) return;
+  favVehs = isFavVeh(v) ? favVehs.filter(x => !(x.city === v.city && x.code === v.code)) : [...favVehs, { city: v.city, code: v.code }];
+  save('favVehs', favVehs); vehStar();
+};
+const syncStar = () => { $('pfav').dataset.label = 'linia'; vehStar(); $('pfav').textContent = favs.includes(String((course || sel)?.line).toUpperCase()) ? '★' : '☆'; };
 $('pfav').onclick = () => {
   if (selStop) return toggleFavStop(selStop.stopId);
   const q = String((course || sel).line).toUpperCase();
@@ -144,7 +157,7 @@ async function openCourse(c) {
   course = { ...c, rows, to: stopName(last), time: clock(mins(rows[0].departureTime)) };
   const mine = course;
   $('panel').hidden = false; $('actions').hidden = false; syncStar(); drawStops(); draw();
-  $('content').innerHTML = `<div class="stick"><div class="top"><div class="title"><span class="badge">${c.type === 'TRAM' ? icons.tram : icons.bus} ${esc(c.line)}</span><span>${esc(last?.name || '')}</span></div></div>
+  $('content').innerHTML = `<div class="stick"><div class="top"><div class="title"><span class="badge">${c.type === 'TRAM' ? icons.tram : icons.bus} ${esc(c.line)}</span><span>${esc(last?.name || '')}</span></div><button class="x" data-close="1" aria-label="Zamknij">✕</button></div>
     <div class="top"><button class="ghost" data-back="1">‹ Wróć</button><span class="muted">${esc(c.date)}${c.brigade ? ' · brygada ' + esc(c.brigade) : ''}</span></div></div>
     <div class="course">${rows.map((r, i) => `<button class="row" data-stop="${Number(r.stopId)}" data-time="${clock(mins(r.departureTime))}">
       <i>${i + 1}</i><span>${onDemand(r) ? '✋ ' : ''}${esc(stopName(stopById[r.stopId]))}</span><span class="chip">${clock(mins(r.departureTime))}</span></button>`).join('')}</div>`;
@@ -399,7 +412,7 @@ async function renderVehicle(first) {
   const age = Math.max(0, Math.round((Date.now() - new Date(v.time)) / 1000));
   const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons[kind(v)]} ${esc(v.line)}</span><span>${esc(v.headsign || '')}</span></div>
     <span class="muted">◉ ${age}s temu</span>
-    <button class="favveh ${isFavVeh(v) ? 'on' : ''}" data-favveh="1" aria-label="${isFavVeh(v) ? 'Usuń pojazd z ulubionych' : 'Dodaj pojazd do ulubionych'}">${isFavVeh(v) ? '★' : '☆'}</button></div>
+    <button class="x" data-close="1" aria-label="Zamknij">✕</button></div>
     <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? '/' + esc(brigadeNo(v)) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
@@ -434,11 +447,7 @@ $('content').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const { vtab: t, stop, time, more, jump, back } = b.dataset;
   if (t) { vtab = t; renderVehicle(false); }
-  if (b.dataset.favveh && sel) {
-    const v = sel;
-    favVehs = isFavVeh(v) ? favVehs.filter(x => !(x.city === v.city && x.code === v.code)) : [...favVehs, { city: v.city, code: v.code }];
-    save('favVehs', favVehs); renderVehicle(false);
-  }
+  if (b.dataset.close) { closePanel(); drawStops(); return; }
   if (back && course) { const go = course.back; closePanel(); drawStops(); go?.(); }
   const nextTrip = jump && $('content').querySelector('.trip.next');
   // przewijamy tuż pod nieruchomy nagłówek
@@ -614,7 +623,7 @@ const pages = {
   find: () => `<h2>Szukaj pojazdu</h2><input id="vq" type="search" placeholder="np. 2001, N4, Pesa" value="${esc(vehicleQuery)}"><div id="vr"></div>`,
   favs: () => favsHtml(),
   times: () => timesPage(),
-  msgs: () => '<h2>Komunikaty ZTM Gdańsk</h2><div id="msgs">Ładowanie…</div>',
+  msgs: () => '<h2>Komunikaty</h2><div id="msgs">Ładowanie…</div>',
   menu: () => menuHtml(),
   delays: () => delaysHtml(),
   stats: () => statsHtml(),
@@ -631,11 +640,15 @@ async function showTab(t) {
   if (t === 'favs') return groupResults();
   if (t !== 'msgs') return;
   // komunikaty ze strony ZTM i napisy z tablic na przystankach
-  const [news, boards] = await Promise.allSettled([api('gda-messages'), api('gda-boards')]);
+  const [news, boards, changed] = await Promise.allSettled([api('gda-messages'), api('gda-boards'), api('gda-changes')]);
   if (tab !== 'msgs') return;
   const own = news.status !== 'fulfilled' ? '<p>Nie udało się pobrać komunikatów.</p>'
     : news.value.results.map(m => `<article>${m.title ? `<b>${esc(plain(m.title))}</b>\n` : ''}${m.lineNumbers.length ? 'Linie: ' + esc(m.lineNumbers.join(', ')) + '\n' : ''}${esc(plain(m.content))}</article>`).join('')
       || '<p class="muted">ZTM nie ma teraz żadnych komunikatów o utrudnieniach.</p>';
+  const routes = changed.status !== 'fulfilled' ? '<p>Nie udało się pobrać zmian na trasach.</p>' : changed.value.results.map(m => {
+    const body = plain(m.content).trim(), lead = plain(m.summary).trim();
+    return `<article><b>${esc(plain(m.title))}</b>${m.lineNumbers.length ? '\nLinie: ' + esc(m.lineNumbers.join(', ')) : ''}${lead ? '\n' + esc(lead) : ''}${body && body !== lead ? `<details><summary>Czytaj więcej</summary>${esc(body)}</details>` : ''}${m.url ? `\n<a href="${esc(m.url)}" target="_blank" rel="noopener">Strona ZTM ›</a>` : ''}</article>`;
+  }).join('') || '<p class="muted">Brak zmian na trasach.</p>';
   const texts = new Map();
   if (boards.status === 'fulfilled') for (const [id, list] of Object.entries(boards.value))
     for (const text of list) {
@@ -646,7 +659,8 @@ async function showTab(t) {
     const list = [...names].sort((a, b) => a.localeCompare(b, 'pl'));
     return `<article>${esc(plain(text))}${list.length ? `\n<span class="muted">${esc(list.slice(0, 5).join(', '))}${list.length > 5 ? ` i ${list.length - 5} innych` : ''}</span>` : ''}</article>`;
   }).join('');
-  $('msgs').innerHTML = own + (shown ? '<h3>Na tablicach przystankowych</h3>' + shown : '');
+  $('msgs').innerHTML = '<h3>Utrudnienia w Gdańsku</h3>' + own + (shown ? '<h3>Na tablicach przystankowych</h3>' + shown : '') +
+    '<h3>Zmiany na trasach w Gdańsku</h3>' + routes;
 }
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
 $('page').onclick = e => {

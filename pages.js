@@ -83,6 +83,7 @@ function openStop(s) {
   if (s.same && stopById[s.same]) s = stopById[s.same];
   closePanel(); selStop = s; stopTab = 'dep';
   $('panel').hidden = false; $('actions').hidden = false; $('content').innerHTML = '';
+  $('pfav').dataset.label = ''; $('vfav').hidden = true;
   $('pfav').textContent = favStops.includes(s.stopId) ? '★' : '☆';
   drawStops(); renderStop();
 }
@@ -107,7 +108,7 @@ function departureCard(x) {
 
 async function renderStop() {
   const s = selStop, mine = ++token;
-  const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons.timetable}</span><span>${esc(stopName(s))}</span></div><span class="muted">ID: ${Number(s.stopId)}</span></div>
+  const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons.timetable}</span><span>${esc(stopName(s))}</span></div><span class="muted">ID: ${Number(s.stopId)}</span><button class="x" data-close="1" aria-label="Zamknij">✕</button></div>
     <div class="tabs"><button data-stab="dep" class="${stopTab === 'dep' ? 'on' : ''}">Odjazdy</button><button data-stab="table" class="${stopTab === 'table' ? 'on' : ''}">Rozkład</button></div></div>`;
   if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
   if (stopTab === 'table') { showTab('times'); view = { name: 'table', stopId: s.stopId, type: dayType(today()) }; stopTab = 'dep'; return renderTimes(); }

@@ -15,6 +15,7 @@ const SOURCES = {
   'gda-stoplines': [CKAN + '/3115d29d-b763-4af5-93f6-763b835967d6/download/stopsintrip.json', 3600, data => stopLines(data)],
   'gda-fleet':    ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/baza-pojazdow.json?v=2', 86400],
   'gdy-vehicles': ['https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions', 15],
+  'gda-changes':  ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/znt.json?v=2', 600],
   'gda-messages': ['https://files.cloudgdansk.pl/d/otwarte-dane/ztm/bsk.json?v=2', 60],
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -63,6 +64,22 @@ function messages(data) {
   const results = (Array.isArray(raw) ? raw : [raw]).map(m => typeof m === 'string' ? { title: '', content: lines(m), lineNumbers: [] }
     : { title: m?.title || m?.tytul || '', content: lines(m?.content || m?.tresc || m?.summary), lineNumbers: [m?.lineNumbers ?? []].flat() })
     .filter(m => m.title || m.content.trim());
+  return { results };
+}
+
+// Zmiany na trasach: tylko aktualnie opublikowane, najnowsze na górze.
+function changes(data) {
+  console.log('zmiany na trasach, źródło:', JSON.stringify(data).slice(0, 700));
+  const raw = Array.isArray(data) ? data : data?.results ?? [];
+  const now = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' });
+  const time = v => String(v || '').replace('T', ' ');
+  const text = html => String(html ?? '').replace(/<\s*(br|\/p|\/li|\/div|\/h\d|\/tr)[^>]*>/gi, '$&\n');
+  const results = raw.filter(m => m && !(m.publishFrom && time(m.publishFrom) > now) && !(m.publishTo && time(m.publishTo) < now))
+    .sort((a, b) => time(b.publishFrom).localeCompare(time(a.publishFrom)))
+    .map(m => ({ title: m.title || '', summary: text(m.summary), content: text(m.content), lineNumbers: [m.lineNumbers ?? []].flat().map(String),
+      url: /^https?:\/\//.test(m.url) ? m.url : '' }))
+    .filter(m => m.title || m.summary.trim() || m.content.trim()).slice(0, 80);
+  console.log('zmiany na trasach, aktualne:', results.length, 'z', raw.length);
   return { results };
 }
 
@@ -185,6 +202,7 @@ async function combined(name, q) {
   if (name === 'gda-plan' && q('warm')) { warmPlanner(); return '{}'; }
   if (name === 'gda-plan') return JSON.stringify(await planner.plan(q));
   if (name === 'gda-messages') return get(...SOURCES[name], messages);
+  if (name === 'gda-changes') return get(...SOURCES[name], changes);
   if (name === 'gda-boards') return stopBoards();
   if (name === 'gda-tickets') return ticketMachines();
   if (name === 'gdy-vehicles') return JSON.stringify(await gdynia.vehicles(JSON.parse(await get(...SOURCES['gdy-vehicles']))));
@@ -261,4 +279,5 @@ http.createServer(async (req, res) => {
   // chwilę po starcie, żeby najpierw obsłużyć mapę
   setTimeout(warmPlanner, 15000);
   get(...SOURCES['gda-messages'], messages).catch(e => console.error('komunikaty ZTM', e.message));
+  get(...SOURCES['gda-changes'], changes).catch(e => console.error('zmiany na trasach', e.message));
 });

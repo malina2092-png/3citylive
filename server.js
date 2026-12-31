@@ -235,4 +235,17 @@ http.createServer(async (req, res) => {
   for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));
   // chwilę po starcie, żeby najpierw obsłużyć mapę
   setTimeout(warmPlanner, 15000);
+  // TYMCZASOWE: podgląd budowy rozkładu SKM (usunąć po sprawdzeniu)
+  setTimeout(async () => {
+    try {
+      const res = await fetch('https://www.skm.pkp.pl/gtfs-mi-kpd.zip', { signal: AbortSignal.timeout(60000) });
+      const buf = Buffer.from(await res.arrayBuffer());
+      console.log('SKMDIAG status', res.status, res.headers.get('content-type'), 'bajty', buf.length, res.headers.get('last-modified'));
+      const files = gdynia.unzip(buf);
+      for (const [name, read] of Object.entries(files)) {
+        const lines = read().split('\n');
+        console.log('SKMDIAG', name, 'wierszy', lines.length, JSON.stringify(lines.slice(0, name === 'stops.txt' ? 70 : 5)));
+      }
+    } catch (e) { console.error('SKMDIAG błąd', e.message, e.cause?.code || ''); }
+  }, 5000);
 });

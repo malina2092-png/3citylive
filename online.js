@@ -1,5 +1,5 @@
 // Pojazdy na linii: siatka linii, a po wybraniu tabela pojazd – brygada – godziny brygady.
-let onLine = null; // { city, line }
+let onLine = null; // numer linii
 const dutyCache = new Map(); // "linia|dzień" → { at, map: brygada → [od, do] } lub null w trakcie
 
 // Godziny brygady z rozkładu: od pierwszego odjazdu do ostatniego przyjazdu na tej linii.
@@ -36,28 +36,32 @@ function dutyOf(v) {
 
 const shortBrigade = s => String(s || '–').replace(/^0+(?=\d)/, '');
 
+// Jedna linia to jedna kratka, także gdy jeździ w obu miastach.
+const onlineCity = c => city === 'all' || city === c;
+
 function onlineTable() {
-  if (!onLine) return '<p class="muted">Wybierz linię, aby zobaczyć jej pojazdy.</p>';
-  const list = vehicles.filter(v => v.city === onLine.city && String(v.line) === onLine.line)
+  if (!onLine) return '';
+  const list = vehicles.filter(v => onlineCity(v.city) && String(v.line) === onLine)
     .sort((x, y) => brigadeNo(x).localeCompare(brigadeNo(y), 'pl', { numeric: true }) || x.code.localeCompare(y.code, 'pl', { numeric: true }));
   const rows = list.map(v => {
     const [from, to] = dutyOf(v);
     return `<button class="orow" data-veh="${esc(v.key)}"><span>${esc(v.code)}</span><b>${esc(shortBrigade(brigadeNo(v)))}</b><span>${from}</span><span>${to}</span></button>`;
   }).join('');
-  return `<h2 class="otitle">Linia ${esc(onLine.line)}</h2>
-    <div class="otable"><div class="ohead"><b>Pojazd</b><b>Brygada</b><b>Od</b><b>Do</b></div>${rows || '<p class="muted">Na tej linii nie ma teraz pojazdów.</p>'}</div>
-    <p class="muted">${onLine.city === 'gda' ? 'Godziny to pierwszy i ostatni kurs brygady na tej linii według rozkładu. Dotknij wiersza, aby zobaczyć pojazd na mapie.' : 'Gdynia nie podaje brygad ani ich godzin. Dotknij wiersza, aby zobaczyć pojazd na mapie.'}</p>`;
+  return `<h2 class="otitle">Linia ${esc(onLine)}</h2>
+    <div class="otable"><div class="ohead"><b class="c1">Pojazd<small>Numer pojazdu</small></b><b class="c2">Brygada</b><b class="c3">Godziny</b><small class="c4">Od</small><small class="c5">Do</small></div>
+    ${rows || '<p>Na tej linii nie ma teraz pojazdów.</p>'}</div>`;
 }
+
+// Kolejność jak w tabeli linii: najpierw literowe, potem numery, nocne na końcu.
+const onlineRank = line => /^N\d/.test(line) ? 2 : /^\d/.test(line) ? 1 : 0;
+const onlineColor = line => /^M/.test(line) ? 'om' : /^T/.test(line) ? 'ot' : /^\D/.test(line) && !/^N\d/.test(line) ? 'ol' : '';
 
 let onlineRoutes = null;
 function onlineGrid() {
   if (!onlineRoutes) return '<p class="muted">Ładowanie linii…</p>';
-  const running = new Set(vehicles.map(v => v.city + '|' + v.line));
-  return [['gda', 'Gdańsk'], ['gdy', 'Gdynia']].filter(([c]) => city === 'all' || city === c).map(([c, name]) => {
-    const list = onlineRoutes.filter(r => (r.city || 'gda') === c && r.type !== 'RAIL');
-    return list.length ? `<h3>${name}</h3><div class="ogrid">${list.map(r =>
-      `<button data-on="${c}" data-name="${esc(r.line)}" class="${typeClass(r.type)}${running.has(c + '|' + r.line) ? '' : ' idle'}${onLine?.city === c && onLine.line === r.line ? ' on' : ''}">${esc(r.line)}</button>`).join('')}</div>` : '';
-  }).join('');
+  const lines = [...new Set(onlineRoutes.filter(r => r.type !== 'RAIL' && onlineCity(r.city || 'gda')).map(r => r.line))]
+    .sort((a, b) => onlineRank(a) - onlineRank(b) || a.localeCompare(b, 'pl', { numeric: true }));
+  return `<div class="ogrid">${lines.map(l => `<button data-on="${esc(l)}" class="${onlineColor(l)}${onLine === l ? ' on' : ''}">${esc(l)}</button>`).join('')}</div>`;
 }
 
 function showOnline() {
@@ -69,12 +73,12 @@ function showOnline() {
 
 pages.online = () => {
   getRoutes().then(list => { onlineRoutes = list; showOnline(); }).catch(e => { console.error(e); const g = $('ogrid'); if (g) g.innerHTML = '<p>Nie udało się pobrać listy linii.</p>'; });
-  return back('Pojazdy na linii') + `<div id="otable">${onlineTable()}</div><div id="ogrid">${onlineGrid()}</div>`;
+  return `<button class="ghost" data-go="menu">‹ Menu</button><div class="onl"><h2 class="obar">Pojazdy na linii</h2><div id="otable">${onlineTable()}</div><div id="ogrid">${onlineGrid()}</div></div>`;
 };
 $('page').addEventListener('click', e => {
   const b = e.target.closest('button[data-on]');
   if (!b) return;
-  onLine = { city: b.dataset.on, line: b.dataset.name };
+  onLine = b.dataset.on;
   showOnline();
   $('page').scrollTop = 0;
 });

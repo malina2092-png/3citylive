@@ -34,6 +34,23 @@ const kind = v => v.type === 'TRAM' || /tram/i.test(fleetOf(v)?.transportationTy
 L.Control.Attribution.prototype.options.prefix = '<a href="https://leafletjs.com">Leaflet</a>';
 // Safari na iPhonie ignoruje blokadę powiększania strony z nagłówka
 for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
+// iPhone potrafi mimo blokad powiększyć całą aplikację po podwójnym stuknięciu, więc obsługujemy je sami.
+let touchFrom = null, lastTap = null;
+document.addEventListener('touchstart', e => {
+  touchFrom = e.touches.length === 1 ? e.touches[0] : null;
+  if (!touchFrom) lastTap = null;
+}, { passive: true, capture: true });
+document.addEventListener('touchend', e => {
+  const t = e.changedTouches[0], far = (a, d) => Math.hypot(t.clientX - a.clientX, t.clientY - a.clientY) > d;
+  if (!touchFrom || e.touches.length || far(touchFrom, 12)) { lastTap = null; return; }
+  const double = lastTap && e.timeStamp - lastTap.time < 350 && !far(lastTap, 40);
+  lastTap = double ? null : { clientX: t.clientX, clientY: t.clientY, time: e.timeStamp };
+  if (!double || e.target.closest('input, select, textarea, label, a, summary') || !e.cancelable) return;
+  e.preventDefault();
+  const control = e.target.closest('button, .leaflet-marker-icon');
+  if (control) control.click();
+  else if (e.target.closest('#map')) map.setZoomAround(map.mouseEventToContainerPoint(t), map.getZoom() + 1);
+}, { passive: false, capture: true });
 const map = L.map('map', { zoomControl: false }).setView(startAt?.center || [54.40, 18.58], startAt?.zoom || 12);
 if (startAt?.me) map.locate({ setView: true, maxZoom: 15 });
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
@@ -748,8 +765,24 @@ $('me').onclick = () => map.locate({ setView: true, maxZoom: 16 });
 map.on('locationfound', e => { meDot?.remove(); meDot = L.circleMarker(e.latlng, { radius: 8, color: '#fff', fillColor: '#3b82f6', fillOpacity: 1 }).addTo(map); });
 map.on('locationerror', () => { $('status').textContent = 'Nie udało się ustalić lokalizacji'; });
 
+// Ten sam słupek bywa na liście ZTM i Gdyni: zostaje gdyński, drugi jest ukryty i na niego wskazuje.
+function dedupeStops(byId) {
+  const key = s => `${s.name} ${s.code}`.toLowerCase().replace(/\s+/g, ' ').trim(), gdy = new Map();
+  for (const s of Object.values(byId)) if (!s.hidden && s.stopId >= 5000000 && s.stopId < 8000000) {
+    if (!gdy.has(key(s))) gdy.set(key(s), []);
+    gdy.get(key(s)).push(s);
+  }
+  for (const s of Object.values(byId)) {
+    if (s.hidden || s.stopId >= 5000000) continue;
+    const twin = gdy.get(key(s))?.find(g => Math.abs(g.lat - s.lat) < 0.002 && Math.abs(g.lon - s.lon) < 0.003);
+    if (twin) byId[s.stopId] = { ...s, hidden: true, same: twin.stopId };
+  }
+  return byId;
+}
+
 function setStops(list) {
-  stopById = Object.fromEntries(list.map(x => [x.stopId, x]));
+  stopById = dedupeStops(Object.fromEntries(list.map(x => [x.stopId, x])));
+  list = Object.values(stopById);
   stops = list.filter(x => !x.hidden && x.lat && x.lon);
   drawStops();
   if (tab === 'favs') renderFavs();
@@ -762,7 +795,8 @@ async function loadStops() {
   try {
     const d = await api('gda-stops');
     // niepełna odpowiedź (bez Gdyni) nie może zastąpić pełnej
-    setStops(d.partial ? Object.values({ ...stopById, ...Object.fromEntries(d.stops.map(x => [x.stopId, x])) }) : d.stops);
+    // niepełna lista ma gdyńskie kopie ZTM jako widoczne: nie mogą nadpisać już ukrytych
+    setStops(d.partial ? Object.values({ ...stopById, ...Object.fromEntries(d.stops.filter(x => !stopById[x.stopId]?.hidden).map(x => [x.stopId, x])) }) : d.stops);
     if (d.partial) setTimeout(loadStops, 15000);
     else save('stops', d.stops);
   } catch (e) {

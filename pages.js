@@ -147,7 +147,7 @@ function showDepartures(head) {
   const list = departureList(), y = $('content').scrollTop;
   $('content').innerHTML = head + more.texts.map(t => `<p class="board">ℹ ${esc(t)}</p>`).join('') +
     (list.slice(0, more.limit).map(departureCard).join('') || '<p>Brak najbliższych odjazdów.</p>') +
-    (list.length > more.limit || !more.extra ? `<button class="more" data-more="1">${more.loading ? 'Ładowanie…' : 'Pokaż więcej odjazdów'}</button>` : '<p class="muted">To już wszystkie odjazdy na dziś.</p>');
+    (list.length > more.limit || !more.extra ? `<button class="more" data-moredep="1">${more.loading ? 'Ładowanie…' : 'Pokaż więcej odjazdów'}</button>` : '<p class="muted">To już wszystkie odjazdy na dziś.</p>');
   $('content').scrollTop = y;
 }
 async function loadSchedule(state) {
@@ -175,7 +175,7 @@ function moreDepartures() {
 $('content').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.stab) { stopTab = b.dataset.stab; renderStop(); }
-  if (b.dataset.more) moreDepartures();
+  if (b.dataset.moredep) moreDepartures();
   const v = vehicles.find(x => x.key === b.dataset.vehicle);
   if (v) showVehicle(v.key);
 });

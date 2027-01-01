@@ -27,7 +27,7 @@ function brigResults() {
   if (!d.list.length) return '<p>Brak takiej brygady w tym dniu.</p>';
   return `<p class="muted">Linia ${esc(d.line)}, ${esc(d.date)}. Widać kursy brygad na tej linii.</p>` + d.list.map((b, i) => {
     const open = brigOpen === b.name;
-    const car = d.date === today() && vehicles.find(v => v.city === 'gda' && v.service === b.name);
+    const car = (d.date === today() || d.date === addDays(today(), -1)) && vehicles.find(v => v.city === 'gda' && v.service === b.name);
     const courses = open ? (car ? `<button class="card" data-veh="${esc(car.key)}">Teraz na trasie: nr ${esc(car.code)} ›</button>` : '') +
       b.runs.map((run, k) => `<button class="leg brun" data-b="course" data-i="${i}" data-k="${k}">
         <b>${clock(mins(run[0].departureTime))}–${clock(mins(run.at(-1).arrivalTime))}</b><br><span class="muted">${esc(stopName(stopById[run[0].stopId]))} → ${esc(stopName(stopById[run.at(-1).stopId]))}</span></button>`).join('') : '';
@@ -39,7 +39,8 @@ function brigResults() {
 const showBrig = () => { const box = $('bres'); if (box) box.innerHTML = brigResults(); };
 
 async function findBrig() {
-  const mine = ++brigToken, q = parseBrig(brigQuery), date = brigDate || today();
+  const mine = ++brigToken, q = parseBrig(brigQuery), // po północy trwa jeszcze noc z poprzedniego dnia
+    date = brigDate || (q?.line.startsWith('N') && Number(hm(Date.now()).slice(0, 2)) < 5 ? addDays(today(), -1) : today());
   brigData = null; showBrig();
   if (!brigQuery.trim()) return;
   let data;
@@ -50,7 +51,7 @@ async function findBrig() {
       if (!route) data = { error: all.length ? 'Brygady są tylko dla linii ZTM Gdańsk.' : 'Nie ma takiej linii.' };
       else {
         const groups = new Map();
-        for (const id of route.ids) for (const run of splitRuns(await getTimes(id, date))) {
+        for (const id of route.ids) for (const run of splitRuns(await brigadeTimes(id, date))) {
           const rows = served(run), name = run[0].busServiceName;
           if (rows.length < 2 || !name) continue;
           if (!groups.has(name)) groups.set(name, []);
@@ -58,7 +59,7 @@ async function findBrig() {
         }
         // przy szukaniu konkretnej brygady liczy się też przedrostek z numerem linii
         const list = [...groups].map(([name, runs]) => ({ name, runs: runs.sort((a, b) => mins(a[0].departureTime) - mins(b[0].departureTime)) }))
-          .filter(b => { if (q.no === null) return true; const [l, n] = b.name.split('-'); return lineKey(l) === q.line && parseInt(n, 10) === q.no; })
+          .filter(b => { if (q.no === null) return true; return parseInt(b.name.split('-')[1], 10) === q.no; })
           .sort((a, b) => a.name.localeCompare(b.name, 'pl', { numeric: true }));
         data = { line: route.line, type: route.type, date, list };
         if (q.no !== null && list.length === 1) brigOpen = list[0].name;

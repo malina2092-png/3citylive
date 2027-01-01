@@ -412,6 +412,30 @@ function vehicleHtml(v) {
     `<div class="vkit">${kit.map(([k, icon, n]) => `<span class="${f[k] ? 'yes' : 'no'}">${icon} ${n}</span>`).join('')}</div>` + carrierHtml(v, f);
 }
 
+const addDays = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
+// Nocne brygady ZTM: kursy po północy bywają opisane jak poranne, a ich dalszy ciąg jest w rozkładzie
+// następnego dnia. Składamy więc jedną noc: wieczór z wybranego dnia i ranek z następnego.
+async function brigadeTimes(routeId, date) {
+  const get = async day => (await api(`gda-stoptimes?routeId=${routeId}&date=${day}`)).stopTimes || [];
+  const rows = await get(date);
+  if (routeId >= 5000000) return rows;
+  const runs = splitRuns(rows), start = run => mins(run[0].departureTime), nightOnly = list => list.every(r => start(r) < 420 || start(r) >= 1260);
+  const named = (list, name) => list.filter(r => r[0].busServiceName === name);
+  const names = [...new Set(runs.map(r => r[0].busServiceName))]
+    .filter(n => nightOnly(named(runs, n)) && named(runs, n).some(r => start(r) >= 1260));
+  if (!names.length) return rows;
+  const next = splitRuns(await get(addDays(date, 1))), pureNight = nightOnly(runs);
+  const late = time => time && time.slice(8, 10) === '30' ? time.slice(0, 8) + '31' + time.slice(10) : time;
+  const out = runs.filter(r => !names.includes(r[0].busServiceName) && !(pureNight && start(r) < 720));
+  for (const n of names) {
+    let early = named(next, n).filter(r => start(r) < 720);
+    if (!early.length) early = named(runs, n).filter(r => start(r) < 720);
+    out.push(...named(runs, n).filter(r => start(r) >= 720),
+      ...early.map(run => run.map(r => ({ ...r, departureTime: late(r.departureTime), arrivalTime: late(r.arrivalTime) }))));
+  }
+  return out.flat();
+}
+
 // Rozkład ZTM jest układany na „dobę przewozową”: kurs po północy bywa wpisany w dzień poprzedni.
 // Dzień bierzemy z godziny rozpoczęcia kursu pojazdu, a nie z dzisiejszej daty.
 const serviceDates = new Map();
@@ -420,12 +444,12 @@ function serviceDate(v) {
   if (!v.start) return Promise.resolve(today());
   const [day, time] = new Date(v.start).toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' }).split(' ');
   const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-  if (start >= 5 * 60) return Promise.resolve(day);
+  if (start >= 7 * 60) return Promise.resolve(day);
   const key = [v.routeId, v.tripId, v.service, v.start].join('|');
   if (!serviceDates.has(key)) {
     const before = new Date(Date.parse(day + 'T12:00:00Z') - 86400e3).toISOString().slice(0, 10);
-    serviceDates.set(key, api(`gda-stoptimes?routeId=${v.routeId}&date=${before}`).then(d =>
-      splitRuns(d.stopTimes || []).some(run => run[0].tripId === v.tripId && run[0].busServiceName === v.service &&
+    serviceDates.set(key, brigadeTimes(v.routeId, before).then(rows =>
+      splitRuns(rows).some(run => run[0].tripId === v.tripId && run[0].busServiceName === v.service &&
         [run[0], served(run)[0]].some(r => r && Math.abs(mins(r.departureTime) - 1440 - start) <= 2)) ? before : day)
       .catch(e => { console.error(e); serviceDates.delete(key); return day; }));
   }
@@ -448,9 +472,9 @@ async function renderVehicle(first) {
   if (vtab === 'veh') return;
   if (first) put('<p>Ładowanie…</p>');
   try {
-    const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${await serviceDate(v)}`);
+    const rows = await brigadeTimes(v.routeId, await serviceDate(v));
     if (!stops.length) return put('<p>Ładowanie nazw przystanków…</p>');
-    const runs = splitRuns(d.stopTimes || []);
+    const runs = splitRuns(rows);
     put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
     if (vtab === 'brig' && mine === token) fillLengths(v);
   } catch (e) { console.error(e); put('<p>Nie udało się pobrać rozkładu.</p>'); }

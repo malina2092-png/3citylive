@@ -281,23 +281,3 @@ http.createServer(async (req, res) => {
   get(...SOURCES['gda-messages'], messages).catch(e => console.error('komunikaty ZTM', e.message));
   get(...SOURCES['gda-changes'], changes).catch(e => console.error('zmiany na trasach', e.message));
 });
-
-// TYMCZASOWE: podgląd rozkładu nocnej N1, żeby sprawdzić brygady (do usunięcia).
-setTimeout(async () => {
-  try {
-    const live = JSON.parse(await get(...SOURCES['gda-vehicles'])).vehicles.filter(v => /^N[13]$/.test(v.routeShortName));
-    for (const v of live) console.log('diag pojazd', v.routeShortName, v.vehicleCode, 'bryg', v.vehicleService, 'route', v.routeId, 'trip', v.tripId, 'start', v.scheduledTripStartTime, 'kier', v.headsign, 'opozn', v.delay);
-    const ids = new Set([401, ...live.map(v => v.routeId)]);
-    for (const id of ids) for (const date of ['2026-12-31', '2027-01-01']) {
-      const rows = JSON.parse(await get(`https://ckan2.multimediagdansk.pl/stopTimes?date=${date}&routeId=${id}`, 60)).stopTimes || [];
-      const runs = new Map();
-      for (const r of rows) {
-        const k = r.busServiceName + ' t' + r.tripId;
-        if (!runs.has(k)) runs.set(k, []);
-        runs.get(k).push(r.departureTime.slice(8, 10) + '/' + r.departureTime.slice(11, 16) + '#' + r.stopSequence);
-      }
-      const text = [...runs].map(([k, t]) => `${k}: ${t.sort()[0]}..${t.at(-1)} (${t.length})`).sort();
-      for (let i = 0; i < text.length; i += 12) console.log('diag rozkład', id, date, text.slice(i, i + 12).join(' | '));
-    }
-  } catch (e) { console.log('diag błąd', e.message); }
-}, 3000);

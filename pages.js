@@ -9,6 +9,7 @@ const getRoutes = async () => {
   const byLine = new Map(), data = await api('gda-routes');
   routesPartial = !!data.partial;
   for (const r of data.routes) {
+    if (r.line === 'N0') continue; // zlikwidowana linia, wciąż jest w danych
     const k = (r.city || 'gda') + '|' + r.line + '|' + r.type; // ta sama linia autobusowa i trolejbusowa osobno
     if (byLine.has(k)) byLine.get(k).ids.push(r.id);
     else byLine.set(k, { ...r, ids: [r.id] });

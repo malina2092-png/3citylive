@@ -101,7 +101,9 @@ function draw() {
   for (const v of vehicles) {
     if (!v.lat || !v.lon || !view.contains([v.lat, v.lon])) continue;
     // przy otwartej karcie pojazdu inne pojazdy są schowane
-    if (sel ? v.key !== sel.key : (q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
+    // w karcie kursu zostaje tylko wóz, który ten kurs wykonuje (jeśli jedzie)
+    if (course ? !(v.routeId === course.routeId && v.tripId === course.rows[0].tripId)
+      : sel ? v.key !== sel.key : (q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
     seen.add(v.key);
     const brigade = brigadeNo(v).split('-')[1];
     const html = `<div class="veh ${v.city} ${late(v.delay)} ${sel?.key === v.key ? 'sel' : ''}">

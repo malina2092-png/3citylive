@@ -256,14 +256,15 @@ function stopResults() {
 
 // Łączy warianty trasy w jeden wykaz przystanków na każdy kierunek.
 // variants: [{ run, count, routeId, tripId }]
-function mergeVariants(variants) {
+// one: wszystkie warianty należą do jednego kierunku
+function mergeVariants(variants, one) {
   const groups = [];
   const sorted = [...variants].sort((a, b) => b.count * b.run.length - a.count * a.run.length);
   for (const v of sorted) {
     const ids = v.run.map(r => r.stopId);
     // ten sam kierunek = wspólne przystanki w tej samej kolejności
-    let group = null, best = 0;
-    for (const g of groups) {
+    let group = one ? groups[0] : null, best = 0;
+    for (const g of one ? [] : groups) {
       const at = ids.map(id => g.stops.findIndex(x => x.id === id)).filter(j => j >= 0);
       let forward = 0;
       for (let k = 1; k < at.length; k++) forward += at[k] > at[k - 1] ? 1 : -1;
@@ -327,12 +328,18 @@ async function renderLine(v, put) {
     kinds.get(k).list.push(x);
   }
   const dirs = [...kinds.values()].sort((a, b) => !!(a.out || a.home) - !!(b.out || b.home))
-    .flatMap(k => mergeVariants(k.list).map(g => ({ ...g, out: k.out, home: k.home })));
+    .flatMap(k => {
+      // dwa kierunki o tej samej nazwie łączymy w jeden
+      const end = g => stopById[g.variants[0].run.at(-1).stopId]?.name, same = new Map();
+      for (const g of mergeVariants(k.list)) same.set(end(g), [...same.get(end(g)) || [], g]);
+      return [...same.values()].map(gs => gs.length > 1 ? mergeVariants(gs.flatMap(g => g.variants), true)[0] : gs[0])
+        .map(g => ({ ...g, out: k.out, home: k.home }));
+    });
   if (!dirs.length) return put(back + '<p>Ta linia nie ma teraz kursów w rozkładzie.</p>');
   const dir = dirs[v.dir] || dirs[0];
   const name = id => esc(stopName(stopById[id]));
   const first = dir.stops[0].min;
-  const label = d => `${d.home ? 'Zjazd: ' : d.out ? 'Wyjazd: ' : ''}${name(d.variants[0].run.at(-1).stopId)} (od: ${name(d.variants[0].run[0].stopId)})`;
+  const label = d => `${d.home ? 'Zjazd: ' : d.out ? 'Wyjazd: ' : ''}${esc(stopById[d.variants[0].run.at(-1).stopId]?.name || 'Przystanek')}`;
   const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map((d, i) => `<option value="${i}" ${d === dir ? 'selected' : ''}>${label(d)}</option>`).join('')}</select></label>
     <div id="mini"></div><p class="muted">Wszystkie warianty trasy razem.</p><div class="line">${dir.stops.map((x, i) => `<div class="row"><span class="off">${x.min - first} min</span><i></i>
       <span class="grow">${name(x.id)}${x.count < dir.total ? '<small class="some">tylko część kursów</small>' : ''}</span>

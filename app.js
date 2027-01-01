@@ -100,7 +100,8 @@ function draw() {
   const q = lineQuery(), seen = new Set(), full = labels === 'full' || (labels === 'auto' && map.getZoom() >= 15), view = map.getBounds().pad(0.2);
   for (const v of vehicles) {
     if (!v.lat || !v.lon || !view.contains([v.lat, v.lon])) continue;
-    if ((q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
+    // przy otwartej karcie pojazdu inne pojazdy są schowane
+    if (sel ? v.key !== sel.key : (q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
     seen.add(v.key);
     const brigade = brigadeNo(v).split('-')[1];
     const html = `<div class="veh ${v.city} ${late(v.delay)} ${sel?.key === v.key ? 'sel' : ''}">
@@ -117,11 +118,12 @@ function draw() {
   $('fav').textContent = favs.includes(q) ? '★' : '☆';
 }
 
+const inTown = s => city === 'all' || s.stopId >= 8000000 || (s.stopId >= 5000000 ? 'gdy' : 'gda') === city;
 function drawStops() {
   stopLayer.clearLayers();
   if (course || (!sel && (map.getZoom() < 14 || !showStops))) return;
   const b = map.getBounds(), icon = L.divIcon({ className: '', iconSize: [28, 28], html: `<div class="stop">${icons.timetable}</div>` });
-  const list = sel ? ahead.map(id => stopById[id]).filter(Boolean) : stops;
+  const list = sel ? ahead.map(id => stopById[id]).filter(Boolean) : stops.filter(inTown);
   for (const s of list) if (b.contains([s.lat, s.lon]))
     L.marker([s.lat, s.lon], { icon }).on('click', () => openStop(s)).addTo(stopLayer);
 }
@@ -339,6 +341,7 @@ function followList() {
 const openRuns = new Set(), lengths = {};
 let brigade = [];
 const duration = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+const nz = r => onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : '';
 const runKey = run => `${run[0].tripId}|${run[0].departureTime}`;
 
 // Gdynia nie podaje brygad, więc dalsze kursy szacujemy: z pętli wóz, który czeka
@@ -375,12 +378,12 @@ function brigadeHtml(v, runs) {
   if (mins(brigade[0][0].departureTime) - now > 720) now += 1440;
   let next = brigade.findIndex(r => mins(r.at(-1).arrivalTime) >= now);
   if (next < 0) next = brigade.length - 1;
-  const point = (time, r, extra = '') => `<div class="end"><time>${clock(time)}</time><i></i><div><b>${esc(stopName(stopById[r.stopId]))}</b>${extra}</div></div>`;
+  const point = (time, r, extra = '') => `<div class="end"><time>${clock(time)}</time><i></i><div><b>${esc(stopName(stopById[r.stopId]))}</b>${nz(r)}${extra}</div></div>`;
   return note + '<button class="primary" data-jump="1">Przenieś do najbliższego kursu ↓</button>' + brigade.map((run, i) => {
     const start = mins(run[0].departureTime), end = mins(run.at(-1).arrivalTime), key = runKey(run), open = openRuns.has(key);
     const rest = i ? start - mins(brigade[i - 1].at(-1).arrivalTime) : 0;
     const km = lengths[`${v.routeId}|${run[0].tripId}`];
-    const stopsList = open ? `<ul>${run.slice(1, -1).map(r => `<li><span>${clock(mins(r.departureTime))}</span> ${esc(stopName(stopById[r.stopId]))}</li>`).join('')}</ul>` : '';
+    const stopsList = open ? `<ul>${run.slice(1, -1).map(r => `<li><span>${clock(mins(r.departureTime))}</span> ${esc(stopName(stopById[r.stopId]))}${nz(r)}</li>`).join('')}</ul>` : '';
     return (rest > 0 ? `<div class="pause"><time>${duration(rest)}</time><span>Przerwa</span></div>` : '') +
       `<div class="trip ${end < now ? 'past' : ''} ${i === next ? 'next' : ''}">` +
       point(start, run[0], `<small>Czas przejazdu: ${duration(end - start)}<br>Dystans: <span data-km="${Number(run[0].tripId)}">${km ? km.toFixed(2) + ' km' : '…'}</span></small>

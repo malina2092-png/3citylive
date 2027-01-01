@@ -305,31 +305,3 @@ http.createServer(async (req, res) => {
   get(...SOURCES['gda-messages'], messages).catch(e => console.error('komunikaty ZTM', e.message));
   get(...SOURCES['gda-changes'], changes).catch(e => console.error('zmiany na trasach', e.message));
 });
-
-// TYMCZASOWE: warianty tramwajów (zajezdnie) i linia 181 (do usunięcia).
-setTimeout(async () => {
-  try {
-    const routes = JSON.parse(await combined('gda-routes', () => '')).routes;
-    console.log('diag trasy181', JSON.stringify(routes.filter(r => r.line === '181')));
-    const list = JSON.parse(await allStops()).stops, name = new Map(list.map(s => [s.stopId, s.name + ' ' + s.code]));
-    console.log('diag zajezdnie', list.filter(s => s.stopId < 5000000 && /zajezdnia/i.test(s.name)).map(s => s.stopId + ' ' + s.name + ' ' + s.code + (s.hidden ? ' (ukryty)' : '')).join('; '));
-    for (const line of ['2', '8']) {
-      const r = routes.find(x => x.line === line && x.type === 'TRAM' && x.id < 5000000);
-      if (!r) continue;
-      const found = new Map();
-      for (const date of ['2027-01-04', '2027-01-02']) {
-        const rows = JSON.parse(await get(`https://ckan2.multimediagdansk.pl/stopTimes?date=${date}&routeId=${r.id}`, 60, d => d)).stopTimes || [];
-        const runs = new Map();
-        for (const x of rows) { const k = x.busServiceName + '|' + x.tripId; if (!runs.has(k)) runs.set(k, []); runs.get(k).push(x); }
-        for (const [k, run] of runs) {
-          run.sort((a, b) => a.stopSequence - b.stopSequence);
-          const flags = x => (x.nonpassenger ? 'N' : '') + (x.virtual ? 'V' : '');
-          const key = `${name.get(run[0].stopId)}[${flags(run[0])}] -> ${name.get(run.at(-1).stopId)}[${flags(run.at(-1))}] x${run.length} niepas=${run.filter(x => x.nonpassenger || x.virtual).length}`;
-          found.set(key, (found.get(key) || 0) + 1);
-        }
-      }
-      const out = [...found].map(([k, n]) => k + ' =' + n);
-      for (let i = 0; i < out.length; i += 10) console.log('diag wariant', line, out.slice(i, i + 10).join(' ; '));
-    }
-  } catch (e) { console.log('diag błąd', e.message); }
-}, 25000);

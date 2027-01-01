@@ -16,7 +16,7 @@ const title = s => { s = String(s || '').trim();
 function parse(buf) {
   const files = unzip(buf);
   const db = { stops: new Map(), routes: new Map(), trips: new Map(), calendar: [], exceptions: [], variants: new Map(), stopLines: {} };
-  csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: title(s.stop_name).replace(/( SKM)?$/, ' SKM'), code: '', lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
+  csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: title(s.stop_name).replace(/ SKM$/i, ''), code: '', lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
   const lineOf = new Map();
   csv(files, 'routes.txt', r => lineOf.set(r.route_id, r.route_short_name || 'SKM'));
   csv(files, 'calendar.txt', c => db.calendar.push(c));

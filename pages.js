@@ -9,7 +9,7 @@ const getRoutes = async () => {
   const byLine = new Map(), data = await api('gda-routes');
   routesPartial = !!data.partial;
   for (const r of data.routes) {
-    const k = (r.city || 'gda') + '|' + r.line;
+    const k = (r.city || 'gda') + '|' + r.line + '|' + r.type; // ta sama linia autobusowa i trolejbusowa osobno
     if (byLine.has(k)) byLine.get(k).ids.push(r.id);
     else byLine.set(k, { ...r, ids: [r.id] });
   }
@@ -91,6 +91,8 @@ function openStop(s) {
 const features = f => !f ? '' : [['airConditioning', '❄', 'klimatyzacja'], ['wheelchairsRamp', '♿', 'rampa'], ['ticketMachine', '💳', 'biletomat'], ['usb', '🔌', 'USB'], ['bikeHolders', '🚲', 'uchwyty na rowery']]
   .filter(([k]) => f[k] === true || f[k] === 1).map(([, i, n]) => `<span title="${n}">${i}</span>`).join(' ');
 
+const until = m => m < 1 ? '&lt;1 min' : m < 60 ? m + ' min' : `${Math.floor(m / 60)}h ${m % 60}m`;
+
 function departureCard(x) {
   const live = x.status === 'REALTIME';
   const left = Math.max(0, Math.round((new Date(x.estimatedTime) - Date.now()) / 60000));
@@ -105,7 +107,7 @@ function departureCard(x) {
     <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName) && (r.city || 'gda') === city)?.type)}">${esc(x.routeShortName)}</span>
     <span class="grow">${esc(x.headsign)}${brigade ? ` <span class="brig">bryg. ${esc(brigade)}</span>` : ''}
     <br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''} ${features(city === 'gda' ? fleet[x.vehicleCode] : null)}</span></span>
-    <span class="when"><big>${depMode === 'clock' ? hm(x.estimatedTime) : (left < 1 ? '&lt;1' : left) + ' min'}</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds)}">${depMode === 'clock' ? (left < 1 ? '&lt;1' : left) + ' min' : hm(x.estimatedTime)}</span></span></button>`;
+    <span class="when"><big>${depMode === 'clock' ? hm(x.estimatedTime) : until(left)}</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds)}">${depMode === 'clock' ? until(left) : hm(x.estimatedTime)}</span></span></button>`;
 }
 
 async function renderStop() {
@@ -215,7 +217,9 @@ async function renderTimes() {
 // Linie wybranego rodzaju, osobno dla każdego organizatora. Wyszukiwanie obejmuje wszystkie rodzaje.
 function lineGrid(list) {
   const q = lineSearch.trim().toUpperCase();
-  const found = list.filter(r => q ? r.line.toUpperCase().startsWith(q) : r.type === typeFilter);
+  const found = list.filter(r => (q ? r.line.toUpperCase().startsWith(q) : r.type === typeFilter) &&
+    // pociągi widać zawsze, reszta tylko z wybranego miasta; osobnego przycisku „SKM” nie pokazujemy
+    (r.city === 'skm' ? r.line !== 'SKM' : city === 'all' || (r.city || 'gda') === city));
   $('tv').querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', !q && b.dataset.type === typeFilter));
   $('grid').innerHTML = [['gda', 'ZTM Gdańsk'], ['gdy', 'ZKM Gdynia'], ['skm', 'SKM Trójmiasto']].map(([city, name]) => {
     const own = found.filter(r => (r.city || 'gda') === city);
@@ -226,7 +230,7 @@ function lineGrid(list) {
 function stopResults() {
   const q = stopSearch.trim().toLowerCase();
   $('results').innerHTML = q.length < 2 ? '<p class="muted">Wpisz co najmniej 2 litery.</p>' :
-    stops.filter(s => stopName(s).toLowerCase().includes(q)).slice(0, 60).map(s => `<div class="row"><span>${esc(stopName(s))}</span>
+    stops.filter(s => inTown(s) && stopName(s).toLowerCase().includes(q)).slice(0, 60).map(s => `<div class="row"><span>${esc(stopName(s))}</span>
       <button data-table="${Number(s.stopId)}">Rozkład</button><button data-live="${Number(s.stopId)}">Odjazdy</button></div>`).join('') || '<p>Nic nie znaleziono.</p>';
 }
 
@@ -266,6 +270,9 @@ function mergeVariants(variants) {
   return groups.sort((a, b) => b.total - a.total);
 }
 
+const isDepot = id => /zajezdnia/i.test(stopById[id]?.name || '');
+const depotName = id => stopById[id].name.replace(/\s+T?\d+$/i, '');
+
 async function renderLine(v, put) {
   const route = (await getRoutes()).find(r => r.ids.includes(v.routeId));
   const back = `<button data-view="lines">‹ Linie</button><h2><span class="badge ${typeClass(route.type)}">${esc(route.line)}</span>${esc(route.name)}</h2>`;
@@ -277,22 +284,36 @@ async function renderLine(v, put) {
   const found = new Map();
   for (const { value } of results) {
     if (!value) continue;
-    for (const run of splitRuns(value.rows.filter(r => !r.nonpassenger && !r.virtual))) {
+    for (const raw of splitRuns(value.rows.filter(r => !r.virtual))) {
+      // zajezdnia zostaje tylko jako początek lub koniec kursu (wyjazd / zjazd)
+      const run = raw.filter((r, i) => !r.nonpassenger || ((i === 0 || i === raw.length - 1) && isDepot(r.stopId)));
+      if (!run.length) continue;
+      // „kursy” z jednym przystankiem (np. Grudziądzka → Grudziądzka) to nie wariant trasy
+      if (new Set(run.map(r => stopById[r.stopId]?.name ?? r.stopId)).size < 2) continue;
       const key = run.map(r => r.stopId).join();
       if (!found.has(key)) found.set(key, { run, count: 0, routeId: value.id, tripId: run[0].tripId, date: value.date });
       found.get(key).count++;
     }
   }
-  const dirs = mergeVariants([...found.values()]);
+  // wyjazdy i zjazdy pokazujemy osobno, nie mieszamy ich ze zwykłymi kursami
+  const kinds = new Map();
+  for (const x of found.values()) {
+    const [a, b] = [x.run[0], x.run.at(-1)].map(r => isDepot(r.stopId) ? depotName(r.stopId) : '');
+    const k = `${a}|${b}`;
+    if (!kinds.has(k)) kinds.set(k, { out: a, home: b, list: [] });
+    kinds.get(k).list.push(x);
+  }
+  const dirs = [...kinds.values()].sort((a, b) => !!(a.out || a.home) - !!(b.out || b.home))
+    .flatMap(k => mergeVariants(k.list).map(g => ({ ...g, out: k.out, home: k.home })));
   if (!dirs.length) return put(back + '<p>Ta linia nie ma teraz kursów w rozkładzie.</p>');
   const dir = dirs[v.dir] || dirs[0];
   const name = id => esc(stopName(stopById[id]));
   const first = dir.stops[0].min;
-  const label = d => `${name(d.variants[0].run.at(-1).stopId)} (od: ${name(d.variants[0].run[0].stopId)})`;
+  const label = d => `${d.home ? 'Zjazd: ' : d.out ? 'Wyjazd: ' : ''}${name(d.variants[0].run.at(-1).stopId)} (od: ${name(d.variants[0].run[0].stopId)})`;
   const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map((d, i) => `<option value="${i}" ${d === dir ? 'selected' : ''}>${label(d)}</option>`).join('')}</select></label>
     <div id="mini"></div><p class="muted">Wszystkie warianty trasy razem.</p><div class="line">${dir.stops.map((x, i) => `<div class="row"><span class="off">${x.min - first} min</span><i></i>
       <span class="grow">${name(x.id)}${x.count < dir.total ? '<small class="some">tylko część kursów</small>' : ''}</span>
-      <button data-table="${Number(x.id)}" data-only="${Number(route.ids[0])}">Rozkład</button><button data-live="${Number(x.id)}">Odjazdy</button></div>`).join('')}</div>`);
+      ${isDepot(x.id) ? '' : `<button data-table="${Number(x.id)}" data-only="${Number(route.ids[0])}">Rozkład</button><button data-live="${Number(x.id)}">Odjazdy</button>`}</div>`).join('')}</div>`);
   if (!ok) return;
   $('dir').onchange = e => { view = { ...v, dir: Number(e.target.value) }; renderTimes(); };
   const coords = run => run.map(r => stopById[r.stopId]).filter(Boolean).map(s => [s.lat, s.lon]);
@@ -318,13 +339,23 @@ async function renderTable(v, put) {
   put(head + '<p>Ładowanie rozkładu…</p>');
   const date = nextDate(v.type);
   const show = (deps, failed, left = 0) => {
-    tableDeps = [...deps];
+    const lines = [...new Set(deps.map(d => d.line))].sort((a, b) => a.localeCompare(b, 'pl', { numeric: true }));
+    const line = lines.includes(v.line) ? v.line : '';
+    tableDeps = deps.filter(d => !line || d.line === line);
+    const tabs = lines.length > 1 ? `<div class="chips">${['', ...lines].map(l => `<button data-linetab="${esc(l)}" class="${l === line ? 'on' : ''}">${l ? esc(l) : 'Wszystkie'}</button>`).join('')}</div>` : '';
     const hours = new Map();
     for (const d of tableDeps) { const h = Math.floor(d.t / 60) % 24; if (!hours.has(h)) hours.set(h, []); hours.get(h).push(d); }
+    // na liniach nocnych godziny 0 i 1 idą na górę
+    const ordered = [...hours];
+    if (tableDeps.every(d => /^N\d/.test(d.line))) {
+      ordered.sort((a, b) => a[0] - b[0]);
+      for (const [, list] of ordered) list.sort((a, b) => a.t % 60 - b.t % 60);
+      tableDeps = ordered.flatMap(([, list]) => list);
+    }
     const many = new Set(tableDeps.map(d => d.line)).size > 1;
     let n = 0;
-    put(head + `<p class="muted">Rozkład na ${date}${left ? ` · dociągam linie: ${left}` : ''}${failed ? ` · nie pobrano linii: ${failed}` : ''} · dotknij godziny, aby zobaczyć kurs</p>` + (tableDeps.length ? `<table><tr><th>Godzina</th><th>Minuty</th></tr>${[...hours].map(([h, list]) =>
-      `<tr><th>${h}</th><td><div class="mins">${list.map(d => `<button data-course="${n++}"><b>${String(d.t % 60).padStart(2, '0')}</b><small>${many ? esc(d.line) + ' · ' : ''}${esc(d.brigade || '')} → ${esc(d.to)}</small></button>`).join('')}</div></td></tr>`).join('')}</table>` : left ? '' : '<p>Brak odjazdów w tym dniu.</p>'));
+    put(head + `<p class="muted">Rozkład na ${date}${left ? ` · dociągam linie: ${left}` : ''}${failed ? ` · nie pobrano linii: ${failed}` : ''} · dotknij godziny, aby zobaczyć kurs</p>` + tabs + (tableDeps.length ? '<button class="primary" data-now="1">Przewiń do aktualnej godziny ↓</button>' : '') + (tableDeps.length ? `<table><tr><th>Godzina</th><th>Minuty</th></tr>${ordered.map(([h, list]) =>
+      `<tr data-h="${h}"><th>${h}</th><td><div class="mins">${list.map(d => `<button data-course="${n++}"><b>${String(d.t % 60).padStart(2, '0')}</b><small>${many ? esc(d.line) + ' · ' : ''}${esc(d.brigade || '')} → ${esc(d.to)}</small></button>`).join('')}</div></td></tr>`).join('')}</table>` : left ? '' : '<p>Brak odjazdów w tym dniu.</p>'));
   };
   const { deps, failed } = await scheduledAt(v.stopId, date, v.only, show);
   show(deps, failed);
@@ -337,6 +368,13 @@ function timesClick(d) {
     showTab('map');
     openCourse({ ...c, back: () => showTab('times') });
     return;
+  }
+  if (d.linetab !== undefined) { view = { ...view, line: d.linetab }; return renderTimes(); }
+  if (d.now) {
+    const rows = [...$('page').querySelectorAll('tr[data-h]')], hour = Number(hm(Date.now()).slice(0, 2));
+    // pierwsza godzina od teraz; gdy dziś już nic nie ma, ostatni wiersz
+    const ahead = rows.map(r => ({ r, wait: (Number(r.dataset.h) - hour + 24) % 24 })).sort((a, b) => a.wait - b.wait)[0];
+    return ahead?.r.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   if (d.view) view = d.view === 'back' && previousLine ? previousLine : { name: d.view === 'stops' ? 'stops' : 'lines' };
   else if (d.type) {

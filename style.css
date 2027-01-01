@@ -363,3 +363,7 @@ article details summary{color:var(--accent);padding:4px 0}
 .onl .ogrid button.ot{color:#0a4f9e}
 .onl .ogrid button.on{background:#525252;color:#fff}
 .onl #ogrid>p{text-align:center}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:6px 0}
+.chips button{flex:none;padding:7px 12px;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--fg);font-weight:700}
+.chips button.on{background:var(--pop);color:var(--on-pop)}
+#page tr[data-h]{scroll-margin-top:8px}

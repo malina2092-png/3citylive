@@ -146,24 +146,42 @@ function departureList() {
   return list.concat(plan.filter(p => Date.parse(p.estimatedTime) > Math.max(last + 60000, Date.now()) && !list.some(x => sameDeparture(x, p))));
 }
 function showDepartures(head) {
-  const list = departureList(), y = $('content').scrollTop;
+  let list = departureList();
+  const y = $('content').scrollTop, tomorrow = !list.length && !!more.extra;
+  if (tomorrow) { loadTomorrow(more); list = more.next || []; }
+  const empty = tomorrow && !more.next ? 'Dziś już nic nie odjeżdża. Ładuję jutrzejsze…'
+    : more.nextFailed ? 'Dziś już nic nie odjeżdża, a jutrzejszego rozkładu nie udało się pobrać.' : 'Brak najbliższych odjazdów.';
+  const end = tomorrow ? 'To już wszystkie odjazdy na jutro.' : 'To już wszystkie odjazdy na dziś.';
   $('content').innerHTML = head + more.texts.map(t => `<p class="board">ℹ ${esc(t)}</p>`).join('') +
-    (list.slice(0, more.limit).map(departureCard).join('') || '<p>Brak najbliższych odjazdów.</p>') +
-    (list.length > more.limit || !more.extra ? `<button class="more" data-moredep="1">${more.loading ? 'Ładowanie…' : 'Pokaż więcej odjazdów'}</button>` : '<p class="muted">To już wszystkie odjazdy na dziś.</p>');
+    (tomorrow && list.length ? '<p class="muted">Dziś już nic nie odjeżdża. <b>Jutro:</b></p>' : '') +
+    (list.slice(0, more.limit).map(departureCard).join('') || `<p>${empty}</p>`) +
+    (list.length > more.limit || !more.extra ? `<button class="more" data-moredep="1">${more.loading ? 'Ładowanie…' : 'Pokaż więcej odjazdów'}</button>` : list.length ? `<p class="muted">${end}</p>` : '');
   $('content').scrollTop = y;
+}
+// odjazdy z rozkładu z dnia odległego o „ahead” dni od dzisiaj
+async function timetable(stopId, ahead) {
+  const { deps, failed } = await scheduledAt(stopId, addDays(today(), ahead), null);
+  if (failed && !deps.length) throw new Error('brak rozkładu');
+  const now = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Europe/Warsaw' }).split(':');
+  const base = Math.floor(Date.now() / 1000) * 1000 - (now[0] * 3600 + now[1] * 60 + Number(now[2])) * 1000 + ahead * 86400e3;
+  if (failed) $('status').textContent = 'Rozkład części linii się nie pobrał';
+  return deps.map(x => { const at = new Date(base + x.t * 60000).toISOString(); return { routeShortName: x.line, headsign: x.to, status: 'SCHEDULED', estimatedTime: at, theoreticalTime: at, brigade: x.brigade }; });
 }
 async function loadSchedule(state) {
   if (state.extra || state.loading || state.tried) return;
   state.loading = true;
-  try {
-    const { deps, failed } = await scheduledAt(state.stopId, today(), null);
-    if (failed && !deps.length) throw new Error('brak rozkładu');
-    const now = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Europe/Warsaw' }).split(':');
-    const base = Math.floor(Date.now() / 1000) * 1000 - (now[0] * 3600 + now[1] * 60 + Number(now[2])) * 1000;
-    state.extra = deps.map(x => { const at = new Date(base + x.t * 60000).toISOString(); return { routeShortName: x.line, headsign: x.to, status: 'SCHEDULED', estimatedTime: at, theoreticalTime: at, brigade: x.brigade }; });
-    if (failed) $('status').textContent = 'Rozkład części linii się nie pobrał';
-  } catch (e) { console.error(e); state.tried = true; $('status').textContent = 'Nie udało się pobrać dalszych odjazdów'; }
+  try { state.extra = await timetable(state.stopId, 0); }
+  catch (e) { console.error(e); state.tried = true; $('status').textContent = 'Nie udało się pobrać dalszych odjazdów'; }
   state.loading = false;
+  if (selStop?.stopId === state.stopId && more === state) renderStop();
+}
+// gdy dziś już nic nie odjeżdża, pokazujemy jutrzejsze kursy
+async function loadTomorrow(state) {
+  if (state.next || state.loadingNext) return;
+  state.loadingNext = true;
+  try { state.next = await timetable(state.stopId, 1); }
+  catch (e) { console.error(e); state.next = []; state.nextFailed = true; }
+  state.loadingNext = false;
   if (selStop?.stopId === state.stopId && more === state) renderStop();
 }
 function moreDepartures() {

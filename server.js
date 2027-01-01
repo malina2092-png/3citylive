@@ -35,7 +35,7 @@ function pack(body) {
   return zip;
 }
 const files = new Map();
-const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'plan.js', 'brigades.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'plan.js', 'brigades.js', 'online.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 // Zbiera przystanki ze wszystkich list w pliku; nowsza data nadpisuje starszą.
 function slimStops(data) {

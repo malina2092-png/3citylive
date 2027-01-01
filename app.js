@@ -574,7 +574,7 @@ function menuHtml() {
   const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
   return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje, trolejbusy i SKM</p>
     <div class="tiles">${[['map', 'Mapa', 'map'], ['star', 'Ulubione', 'favs'], ['alert', 'Komunikaty', 'msgs'], ['table', 'Rozkład jazdy', 'times'],
-      ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['chart', 'Statystyki', 'stats']]
+      ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['table', 'Pojazdy na linii', 'online'], ['chart', 'Statystyki', 'stats']]
       .map(([i, n, go]) => tile(i, n, `data-go="${go}"`)).join('')}</div>
     <h2 class="big">Ustawienia</h2><div class="tiles">
       ${tile('city', 'Miasto', 'data-set="city"', cityName())}
@@ -789,6 +789,7 @@ async function init() {
       if (['delays', 'stats'].includes(tab)) $('page').innerHTML = pages[tab]();
       // tylko lista pod polem, żeby nie przerywać pisania
       if (tab === 'brigades' && !brigQuery.trim()) showBrig();
+      if (tab === 'online') showOnline();
     } catch (e) { console.error(e); }
     busy = false;
     timer = setTimeout(tick, 15000);

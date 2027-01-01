@@ -372,7 +372,7 @@ function brigadeHtml(v, runs) {
 
 // Długości tras liczone z ich przebiegu; dopisywane, gdy dane dotrą.
 async function fillLengths(v) {
-  const date = v.date || today();
+  const date = await serviceDate(v);
   for (const id of new Set(brigade.map(r => r[0].tripId))) {
     const key = `${v.routeId}|${id}`;
     try {
@@ -412,6 +412,26 @@ function vehicleHtml(v) {
     `<div class="vkit">${kit.map(([k, icon, n]) => `<span class="${f[k] ? 'yes' : 'no'}">${icon} ${n}</span>`).join('')}</div>` + carrierHtml(v, f);
 }
 
+// Rozkład ZTM jest układany na „dobę przewozową”: kurs po północy bywa wpisany w dzień poprzedni.
+// Dzień bierzemy z godziny rozpoczęcia kursu pojazdu, a nie z dzisiejszej daty.
+const serviceDates = new Map();
+function serviceDate(v) {
+  if (v.date) return Promise.resolve(v.date);
+  if (!v.start) return Promise.resolve(today());
+  const [day, time] = new Date(v.start).toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' }).split(' ');
+  const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  if (start >= 5 * 60) return Promise.resolve(day);
+  const key = [v.routeId, v.tripId, v.service, v.start].join('|');
+  if (!serviceDates.has(key)) {
+    const before = new Date(Date.parse(day + 'T12:00:00Z') - 86400e3).toISOString().slice(0, 10);
+    serviceDates.set(key, api(`gda-stoptimes?routeId=${v.routeId}&date=${before}`).then(d =>
+      splitRuns(d.stopTimes || []).some(run => run[0].tripId === v.tripId && run[0].busServiceName === v.service &&
+        [run[0], served(run)[0]].some(r => r && Math.abs(mins(r.departureTime) - 1440 - start) <= 2)) ? before : day)
+      .catch(e => { console.error(e); serviceDates.delete(key); return day; }));
+  }
+  return serviceDates.get(key);
+}
+
 async function renderVehicle(first) {
   const v = sel, mine = ++token;
   const age = Math.max(0, Math.round((Date.now() - new Date(v.time)) / 1000));
@@ -428,7 +448,7 @@ async function renderVehicle(first) {
   if (vtab === 'veh') return;
   if (first) put('<p>Ładowanie…</p>');
   try {
-    const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${v.date || today()}`);
+    const d = await api(`gda-stoptimes?routeId=${v.routeId}&date=${await serviceDate(v)}`);
     if (!stops.length) return put('<p>Ładowanie nazw przystanków…</p>');
     const runs = splitRuns(d.stopTimes || []);
     put(vtab === 'route' ? routeHtml(v, runs) : brigadeHtml(v, runs));
@@ -438,7 +458,7 @@ async function renderVehicle(first) {
 
 async function drawShape(v, mine) {
   try {
-    const d = await api(`gda-shape?routeId=${v.routeId}&tripId=${v.tripId}&date=${v.date || today()}`);
+    const d = await api(`gda-shape?routeId=${v.routeId}&tripId=${v.tripId}&date=${await serviceDate(v)}`);
     if (sel?.key !== v.key) return;
     routeLayer.clearLayers();
     const points = d.coordinates.map(([a, b]) => a > 40 ? [a, b] : [b, a]);
@@ -460,8 +480,9 @@ $('content').onclick = e => {
   if (more !== undefined && sel) { const k = runKey(brigade[more]); openRuns.has(k) ? openRuns.delete(k) : openRuns.add(k); renderVehicle(false); }
   if (b.dataset.course !== undefined && sel) {
     const v = sel;
-    openCourse({ run: brigade[b.dataset.course], line: v.line, type: kind(v) === 'tram' ? 'TRAM' : 'BUS', routeId: v.routeId,
-      date: v.date || today(), brigade: brigadeNo(v), back: () => openVehicle(vehicles.find(x => x.key === v.key) || v, 'brig') });
+    const run = brigade[b.dataset.course];
+    serviceDate(v).then(date => openCourse({ run, line: v.line, type: kind(v) === 'tram' ? 'TRAM' : 'BUS', routeId: v.routeId,
+      date, brigade: brigadeNo(v), back: () => openVehicle(vehicles.find(x => x.key === v.key) || v, 'brig') }));
   }
   if (stop && stopById[stop]) focusStop(stopById[stop], time);
 };

@@ -367,3 +367,8 @@ article details summary{color:var(--accent);padding:4px 0}
 .chips button{flex:none;padding:7px 12px;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--fg);font-weight:700}
 .chips button.on{background:var(--pop);color:var(--on-pop)}
 #page tr[data-h]{scroll-margin-top:8px}
+#grid .grid button.gda,.legend .gda{background:#c8102e;border-color:#c8102e;color:#fff}
+#grid .grid button.gdy,.legend .gdy{background:#1565c0;border-color:#1565c0;color:#fff}
+#grid .grid button.both,.legend .both{background:linear-gradient(135deg,#c8102e 50%,#1565c0 50%);border-color:transparent;color:#fff}
+#grid .grid button.skm{border-color:#e9b800}
+.legend{display:flex;gap:8px;font-size:13px}.legend span{padding:3px 10px;border-radius:8px}

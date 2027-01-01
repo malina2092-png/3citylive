@@ -232,17 +232,19 @@ async function renderTimes() {
   }
 }
 
-// Linie wybranego rodzaju, osobno dla każdego organizatora. Wyszukiwanie obejmuje wszystkie rodzaje.
+// linie obsługiwane wspólnie przez ZTM i ZKM: jeden przycisk i jeden rozkład
+const SHARED = new Set(['171', '181']);
+
+// Linie wybranego rodzaju w jednej siatce; organizatora widać po kolorze. Wyszukiwanie obejmuje wszystkie rodzaje.
 function lineGrid(list) {
-  const q = lineSearch.trim().toUpperCase();
+  const q = lineSearch.trim().toUpperCase(), shared = new Set();
   const found = list.filter(r => (q ? r.line.toUpperCase().startsWith(q) : r.type === typeFilter) &&
     // pociągi widać zawsze, reszta tylko z wybranego miasta; osobnego przycisku „SKM” nie pokazujemy
-    (r.city === 'skm' ? r.line !== 'SKM' : city === 'all' || (r.city || 'gda') === city));
+    (r.city === 'skm' ? r.line !== 'SKM' : city === 'all' || SHARED.has(r.line) || (r.city || 'gda') === city))
+    .filter(r => !SHARED.has(r.line) || (!shared.has(r.line) && shared.add(r.line)));
   $('tv').querySelectorAll('[data-type]').forEach(b => b.classList.toggle('on', !q && b.dataset.type === typeFilter));
-  $('grid').innerHTML = [['gda', 'ZTM Gdańsk'], ['gdy', 'ZKM Gdynia'], ['skm', 'SKM Trójmiasto']].map(([city, name]) => {
-    const own = found.filter(r => (r.city || 'gda') === city);
-    return own.length ? `<h3>${name}</h3><div class="grid">${own.map(r => `<button data-route="${Number(r.id)}">${esc(r.line)}</button>`).join('')}</div>` : '';
-  }).join('') || '<p>Brak takiej linii.</p>';
+  $('grid').innerHTML = found.length ? `<p class="legend"><span class="gda">ZTM Gdańsk</span><span class="gdy">ZKM Gdynia</span><span class="both">wspólne</span></p><div class="grid">${found.map(r =>
+    `<button class="${SHARED.has(r.line) ? 'both' : r.city || 'gda'}" data-route="${Number(r.id)}">${esc(r.line)}</button>`).join('')}</div>` : '<p>Brak takiej linii.</p>';
 }
 
 function stopResults() {
@@ -292,17 +294,20 @@ const isDepot = id => /zajezdnia/i.test(stopById[id]?.name || '');
 const depotName = id => stopById[id].name.replace(/\s+T?\d+$/i, '');
 
 async function renderLine(v, put) {
-  const route = (await getRoutes()).find(r => r.ids.includes(v.routeId));
+  const all = await getRoutes(), route = all.find(r => r.ids.includes(v.routeId));
+  const ids = SHARED.has(route.line) ? all.filter(r => r.line === route.line).flatMap(r => r.ids) : route.ids;
   const back = `<button data-view="lines">‹ Linie</button><h2><span class="badge ${typeClass(route.type)}">${esc(route.line)}</span>${esc(route.name)}</h2>`;
   put(back + '<p>Ładowanie trasy…</p>');
   // dni robocze, sobota i niedziela razem, żeby nie zgubić żadnego wariantu
   const dates = [...new Set(['work', 'sat', 'sun'].map(nextDate))];
-  const results = await Promise.allSettled(route.ids.flatMap(id => dates.map(async date => ({ id, date, rows: await getTimes(id, date) }))));
+  const results = await Promise.allSettled(ids.flatMap(id => dates.map(async date => ({ id, date, rows: await getTimes(id, date) }))));
   if (results.every(r => r.status === 'rejected')) throw new Error('brak rozkładu');
   const found = new Map();
   for (const { value } of results) {
     if (!value) continue;
-    for (const raw of splitRuns(value.rows.filter(r => !r.virtual))) {
+    // ten sam słupek z listy ZTM i Gdyni liczymy jako jeden przystanek
+    const rows = value.rows.map(r => stopById[r.stopId]?.same ? { ...r, stopId: stopById[r.stopId].same } : r);
+    for (const raw of splitRuns(rows.filter(r => !r.virtual))) {
       // zajezdnia zostaje tylko jako początek lub koniec kursu (wyjazd / zjazd)
       const run = raw.filter((r, i) => !r.nonpassenger || ((i === 0 || i === raw.length - 1) && isDepot(r.stopId)));
       if (!run.length) continue;

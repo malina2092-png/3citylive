@@ -62,6 +62,9 @@ const clock = m => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
 const ttTime = m => `1899-12-${m >= 1440 ? 31 : 30}T${clock(m)}:00`;
 const kind = t => t === '0' || (t >= 900 && t < 1000) ? 'TRAM' : t === '11' || t === '800' ? 'TROL' : t === '4' ? 'FERRY' : 'BUS';
 
+// Gdyński GTFS nie zawsze oznacza trolejbusy, więc te linie poprawiamy sami.
+const TROLLEY = new Set([...Array.from({ length: 15 }, (_, i) => String(20 + i)), '181', '326', '710', '723']);
+
 // Linie dużego pliku z archiwum, jedna po drugiej.
 async function eachLine(file, each) {
   let rest = '';
@@ -88,7 +91,7 @@ async function csvStream(files, name, each) {
 async function parse(buf) {
   const files = unzip(buf);
   const db = { routes: new Map(), stops: new Map(), trips: new Map(), shapes: null, calendar: [], exceptions: [], patterns: new Map() };
-  csv(files, 'routes.txt', r => db.routes.set(r.route_id, { id: OFFSET + Number(r.route_id), line: r.route_short_name, name: r.route_long_name || '', type: kind(r.route_type), city: 'gdy' }));
+  csv(files, 'routes.txt', r => db.routes.set(r.route_id, { id: OFFSET + Number(r.route_id), line: r.route_short_name, name: r.route_long_name || '', type: TROLLEY.has(r.route_short_name) ? 'TROL' : kind(r.route_type), city: 'gdy' }));
   csv(files, 'stops.txt', s => db.stops.set(s.stop_id, { stopId: OFFSET + Number(s.stop_id), name: s.stop_name, code: '', /* stop_code (np. 15.15) to numer wewnętrzny, nie pokazujemy go */ lat: Number(s.stop_lat), lon: Number(s.stop_lon), hidden: false }));
   csv(files, 'trips.txt', t => db.trips.set(t.trip_id, { route: t.route_id, service: t.service_id, headsign: t.trip_headsign || '', shape: t.shape_id, brigade: t.block_id || t.trip_id, direction: t.direction_id, times: [] }));
   await csvStream(files, 'stop_times.txt', r => db.trips.get(r.trip_id)?.times.push([r.stop_id, Number(r.stop_sequence), minutes(r.arrival_time), minutes(r.departure_time), r.pickup_type === '3' || r.drop_off_type === '3']));

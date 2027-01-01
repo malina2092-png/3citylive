@@ -99,10 +99,12 @@ function departureCard(x) {
   // linia ZTM na gdyńskim przystanku (i odwrotnie) ma pojazd z drugiego miasta
   const vehicle = vehicles.find(v => v.city === city && v.code === code) || vehicles.find(v => v.code === code && String(v.line) === String(x.routeShortName));
   const changed = live && x.theoreticalTime && hm(x.theoreticalTime) !== hm(x.estimatedTime);
-  return `<button class="card" ${vehicle ? `data-vehicle="${esc(vehicle.key)}"` : ''}>
+  // brygady podaje tylko ZTM Gdańsk: z odjazdu, z pojazdu albo z rozkładu
+  const brigade = x.brigade || x.vehicleService || (vehicle?.city === 'gda' ? vehicle.service : '');
+  return `<button class="card dep" ${vehicle ? `data-vehicle="${esc(vehicle.key)}"` : ''}>
     <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName) && (r.city || 'gda') === city)?.type)}">${esc(x.routeShortName)}</span>
-    <span class="grow">${esc(x.headsign)}<br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''}</span>
-    <br><span class="muted">${features(city === 'gda' ? fleet[x.vehicleCode] : null)}</span></span>
+    <span class="grow">${esc(x.headsign)}${brigade ? ` <span class="brig">bryg. ${esc(brigade)}</span>` : ''}
+    <br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''} ${features(city === 'gda' ? fleet[x.vehicleCode] : null)}</span></span>
     <span class="when"><big>${depMode === 'clock' ? hm(x.estimatedTime) : (left < 1 ? '&lt;1' : left) + ' min'}</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds)}">${depMode === 'clock' ? (left < 1 ? '&lt;1' : left) + ' min' : hm(x.estimatedTime)}</span></span></button>`;
 }
 
@@ -112,15 +114,15 @@ async function renderStop() {
     <div class="tabs"><button data-stab="dep" class="${stopTab === 'dep' ? 'on' : ''}">Odjazdy</button><button data-stab="table" class="${stopTab === 'table' ? 'on' : ''}">Rozkład</button></div></div>`;
   if (!$('content').innerHTML) $('content').innerHTML = head + '<p>Ładowanie…</p>';
   if (stopTab === 'table') { showTab('times'); view = { name: 'table', stopId: s.stopId, type: dayType(today()) }; stopTab = 'dep'; return renderTimes(); }
-  if (more.stopId !== s.stopId) more = { stopId: s.stopId, limit: 20, extra: null, texts: [] };
+  if (more.stopId !== s.stopId) more = { stopId: s.stopId, limit: 40, extra: null, texts: [] };
   const state = more;
   try {
     const d = await api('gda-departures?stopId=' + s.stopId);
     if (mine !== token) return;
     state.live = d.departures || [];
     showDepartures(head);
-    // ZTM nie podaje nic na żywo: od razu pokazujemy odjazdy z rozkładu
-    if (!state.live.length && !state.extra) moreDepartures();
+    // od razu dokładamy rozkład: dłuższa lista i numery brygad
+    loadSchedule(state);
     api('gda-boards').then(boards => {
       const texts = boards[s.stopId] || (stopById[s.stopId - 5000000]?.same === s.stopId ? boards[s.stopId - 5000000] : null) || [];
       const changed = texts.join() !== state.texts.join();
@@ -132,9 +134,14 @@ async function renderStop() {
 
 let more = {};
 // Po odjazdach na żywo dokładamy dalsze z dzisiejszego rozkładu.
+// Kurs na żywo i kurs z rozkładu to ten sam odjazd: ta sama linia i godzina planowa.
+const sameDeparture = (live, plan) => String(live.routeShortName) === String(plan.routeShortName) &&
+  Math.abs(Date.parse(live.theoreticalTime || live.estimatedTime) - Date.parse(plan.theoreticalTime)) < 90e3;
 function departureList() {
-  const list = more.live || [], last = list.length ? Date.parse(list.at(-1).estimatedTime) : Date.now();
-  return list.concat((more.extra || []).filter(x => Date.parse(x.estimatedTime) > Math.max(last + 60000, Date.now())));
+  const plan = more.extra || [];
+  const list = (more.live || []).map(x => ({ ...x, brigade: plan.find(p => sameDeparture(x, p))?.brigade }));
+  const last = list.length ? Date.parse(list.at(-1).estimatedTime) : Date.now();
+  return list.concat(plan.filter(p => Date.parse(p.estimatedTime) > Math.max(last + 60000, Date.now()) && !list.some(x => sameDeparture(x, p))));
 }
 function showDepartures(head) {
   const list = departureList(), y = $('content').scrollTop;
@@ -143,22 +150,26 @@ function showDepartures(head) {
     (list.length > more.limit || !more.extra ? `<button class="more" data-more="1">${more.loading ? 'Ładowanie…' : 'Pokaż więcej odjazdów'}</button>` : '<p class="muted">To już wszystkie odjazdy na dziś.</p>');
   $('content').scrollTop = y;
 }
-async function moreDepartures() {
-  const state = more;
-  if (state.loading) return;
-  state.limit += 20;
-  if (!state.extra && departureList().length < state.limit) {
-    state.loading = true; renderStop();
-    try {
-      const { deps, failed } = await scheduledAt(state.stopId, today(), null);
-      if (failed) throw new Error('niepełny rozkład');
-      const now = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Europe/Warsaw' }).split(':');
-      const base = Date.now() - (now[0] * 3600 + now[1] * 60 + Number(now[2])) * 1000;
-      state.extra = deps.map(x => { const at = new Date(base + x.t * 60000).toISOString(); return { routeShortName: x.line, headsign: x.to, status: 'SCHEDULED', estimatedTime: at, theoreticalTime: at }; });
-    } catch (e) { console.error(e); $('status').textContent = 'Nie udało się pobrać dalszych odjazdów'; }
-    state.loading = false;
-  }
-  if (selStop?.stopId === state.stopId) renderStop();
+async function loadSchedule(state) {
+  if (state.extra || state.loading || state.tried) return;
+  state.loading = true;
+  try {
+    const { deps, failed } = await scheduledAt(state.stopId, today(), null);
+    if (failed && !deps.length) throw new Error('brak rozkładu');
+    const now = new Date().toLocaleTimeString('sv-SE', { timeZone: 'Europe/Warsaw' }).split(':');
+    const base = Math.floor(Date.now() / 1000) * 1000 - (now[0] * 3600 + now[1] * 60 + Number(now[2])) * 1000;
+    state.extra = deps.map(x => { const at = new Date(base + x.t * 60000).toISOString(); return { routeShortName: x.line, headsign: x.to, status: 'SCHEDULED', estimatedTime: at, theoreticalTime: at, brigade: x.brigade }; });
+    if (failed) $('status').textContent = 'Rozkład części linii się nie pobrał';
+  } catch (e) { console.error(e); state.tried = true; $('status').textContent = 'Nie udało się pobrać dalszych odjazdów'; }
+  state.loading = false;
+  if (selStop?.stopId === state.stopId && more === state) renderStop();
+}
+function moreDepartures() {
+  more.limit += 30;
+  more.tried = false;
+  if (more.extra) return renderStop();
+  loadSchedule(more);
+  renderStop();
 }
 
 $('content').addEventListener('click', e => {

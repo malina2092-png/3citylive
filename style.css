@@ -327,3 +327,12 @@ article details summary{color:var(--accent);padding:4px 0}
 .chip.d4,.line .row .chip.d4{background:#000000!important;color:#fff!important;border:1px solid #fff9}
 .veh.d4{background:#000000!important}
 .line .row .chip[class*=" d"]{padding:2px 8px;border-radius:10px;text-align:center}
+/* zwarte karty odjazdów: więcej na ekranie */
+.card.dep{padding:6px 10px;margin-bottom:5px;border-radius:12px;font-size:14px;line-height:1.3}
+.card.dep .muted{font-size:12px}
+.card.dep .when big{font-size:17px}
+.card.dep .brig{font-size:12px;font-weight:700;background:var(--raised);border-radius:6px;padding:0 6px}
+.card.dep .when{display:grid;grid-template-columns:auto auto;justify-items:end;align-items:center;column-gap:6px;white-space:nowrap}
+.card.dep .when big{grid-column:1/-1}
+.card.dep .when .chip{grid-column:2}
+.card.dep .brig{white-space:nowrap}

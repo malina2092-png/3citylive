@@ -616,7 +616,8 @@ function menuHtml() {
       ${tile('label', 'Automaty biletowe', 'data-set="tickets"', showTickets ? 'widoczne' : 'ukryte')}
       ${tile('time', 'Nie wygaszaj ekranu', 'data-set="awake"', !('wakeLock' in navigator) ? 'niedostępne' : awake ? 'włączone' : 'wyłączone')}
     </div>
-    <p class="muted">Dane: ZTM w Gdańsku, otwarte dane Gdyni i PKP SKM w Trójmieście (CC BY). Mapa: OpenStreetMap.</p>`;
+    <p class="muted">Dane: ZTM w Gdańsku, otwarte dane Gdyni i PKP SKM w Trójmieście (CC BY). Mapa: OpenStreetMap.</p>
+    <p class="muted">Wersja aplikacji: 66</p>`;
 }
 
 function changeSetting(k) {
@@ -846,4 +847,12 @@ async function init() {
   addEventListener('pageshow', e => { if (e.persisted) tick(); });
   addEventListener('online', tick);
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// nowa wersja włącza się sama: po jej pobraniu odświeżamy aplikację raz
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(console.error); });
+  }).catch(console.error);
+}

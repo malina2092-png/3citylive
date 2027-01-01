@@ -103,7 +103,7 @@ function departureCard(x) {
     <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName) && (r.city || 'gda') === city)?.type)}">${esc(x.routeShortName)}</span>
     <span class="grow">${esc(x.headsign)}<br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''}</span>
     <br><span class="muted">${features(city === 'gda' ? fleet[x.vehicleCode] : null)}</span></span>
-    <span class="when"><big>${depMode === 'clock' ? hm(x.estimatedTime) : (left < 1 ? '&lt;1' : left) + ' min'}</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds) ? 'late' : ''}">${depMode === 'clock' ? (left < 1 ? '&lt;1' : left) + ' min' : hm(x.estimatedTime)}</span></span></button>`;
+    <span class="when"><big>${depMode === 'clock' ? hm(x.estimatedTime) : (left < 1 ? '&lt;1' : left) + ' min'}</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds)}">${depMode === 'clock' ? (left < 1 ? '&lt;1' : left) + ' min' : hm(x.estimatedTime)}</span></span></button>`;
 }
 
 async function renderStop() {

@@ -42,7 +42,12 @@ const theme = () => { document.body.classList.toggle('dark', dark); document.bod
 };
 theme();
 
-const late = s => s != null && s >= 90;
+// Kolor opóźnienia (w minutach): do 5 zielony, 6–15 pomarańczowy, 16–25 czerwony, 26–40 bordowy, więcej czarny.
+const late = s => {
+  if (s == null) return '';
+  const m = Math.round(s / 60);
+  return m <= 5 ? 'd0' : m <= 15 ? 'd1' : m <= 25 ? 'd2' : m <= 40 ? 'd3' : 'd4';
+};
 function delayText(s) {
   if (s == null) return 'brak danych o opóźnieniu';
   const m = Math.round(s / 60);
@@ -79,7 +84,7 @@ function draw() {
     if ((q && String(v.line).toUpperCase() !== q) || (city !== 'all' && v.city !== city)) continue;
     seen.add(v.key);
     const brigade = brigadeNo(v).split('-')[1];
-    const html = `<div class="veh ${v.city} ${late(v.delay) ? 'late' : ''} ${sel?.key === v.key ? 'sel' : ''}">
+    const html = `<div class="veh ${v.city} ${late(v.delay)} ${sel?.key === v.key ? 'sel' : ''}">
       ${v.dir != null ? `<u style="transform:rotate(${Number(v.dir)}deg)">↑</u>` : ''}${icons[kind(v)]}<b>${esc(v.line)}</b>
       ${full ? `<small>${brigade ? '/' + esc(brigade) : ''}/${esc(v.code)}</small>` : ''}
       ${full && fleetOf(v)?.wheelchairsRamp ? '<em>♿</em>' : ''}</div>`;
@@ -224,7 +229,7 @@ function routeHtml(v, runs) {
     return `<button class="row ${passed ? 'past' : ''} ${target ? 'target' : ''}" data-stop="${Number(r.stopId)}" data-time="${clock(t + d)}">
       <i></i><span>${tag ? `<small class="tag">${tag}</small>` : ''}${esc(stopName(stopById[r.stopId]))}${onDemand(r) ? ' <small class="muted">✋ na żądanie</small>' : ''}</span>
       <span class="when">${!passed && left < 30 && (left >= 0 || target) ? `<b>${left < 0 ? 'teraz' : (left < 1 ? '&lt;1' : left) + ' min'}</b>` : ''}
-      <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay) ? 'late' : ''}">${clock(t + d)}</span></span></span></button>`;
+      <span>${d && !passed ? `<s>${clock(t)}</s>` : ''}<span class="chip ${late(v.delay)}">${clock(t + d)}</span></span></span></button>`;
   };
   // ikona jedzie po linii: 0 = poprzedni przystanek, 1 = następny
   const stands = at?.atStop && next.length;
@@ -413,7 +418,7 @@ async function renderVehicle(first) {
   const head = `<div class="stick"><div class="top"><div class="title"><span class="badge">${icons[kind(v)]} ${esc(v.line)}</span><span>${esc(v.headsign || '')}</span></div>
     <span class="muted">◉ ${age}s temu</span>
     <button class="x" data-close="1" aria-label="Zamknij">✕</button></div>
-    <div class="top"><span class="chip ${late(v.delay) ? 'late' : ''}">↻ ${delayText(v.delay)}</span>
+    <div class="top"><span class="chip ${late(v.delay)}">↻ ${delayText(v.delay)}</span>
     <span class="muted">nr ${esc(v.code)}${brigadeNo(v) ? '/' + esc(brigadeNo(v)) : ''}${v.speed != null ? ', ' + esc(v.speed) + ' km/h' : ''}</span></div>
     <div class="tabs">${[['route', 'Trasa'], ['veh', 'Pojazd'], ['brig', 'Brygada']].map(([k, n]) => `<button class="${vtab === k ? 'on' : ''}" data-vtab="${k}">${n}</button>`).join('')}</div></div>`;
   const put = body => { if (mine !== token) return; const y = $('content').scrollTop; byHand = false; $('content').innerHTML = head + body; $('content').scrollTop = y; animateBus(); };
@@ -566,7 +571,7 @@ const timed = () => vehicles.filter(v => inCity(v) && v.delay != null);
 
 function delaysHtml() {
   const list = timed().filter(v => Math.abs(v.delay) >= 90).sort((x, y) => y.delay - x.delay);
-  const card = v => vehicleCard(v, `<span class="chip ${late(v.delay) ? 'late' : ''}">${v.delay > 0 ? '+' : ''}${Math.round(v.delay / 60)} min</span>`);
+  const card = v => vehicleCard(v, `<span class="chip ${late(v.delay)}">${v.delay > 0 ? '+' : ''}${Math.round(v.delay / 60)} min</span>`);
   return back('Opóźnienia') + '<p class="muted">Pojazdy spóźnione lub przed czasem o co najmniej 2 minuty. Na żywo tylko dla Gdańska.</p>' +
     (list.map(card).join('') || '<p>Teraz nie ma takich pojazdów.</p>');
 }
@@ -582,7 +587,7 @@ function statsHtml() {
   return back('Statystyki') + `<p class="muted">Stan na ${hm(Date.now())}</p><div class="stats">
     ${box(list.length, 'pojazdów na trasie')}${box(list.filter(v => v.city === 'gda').length, 'w Gdańsku')}${box(list.filter(v => v.city === 'gdy').length, 'w Gdyni')}
     ${box(share(known.filter(v => Math.abs(v.delay) < 90).length), 'punktualnie')}${box(share(known.filter(v => v.delay >= 90).length), 'spóźnionych')}${box(share(known.filter(v => v.delay <= -90).length), 'przed czasem')}</div>
-    <h3>Najbardziej spóźnione linie (Gdańsk)</h3>${rank.map((r, i) => `<div class="row"><span>${i + 1}. <b class="badge">${esc(r.line)}</b><span class="muted">pojazdów: ${r.n}</span></span><span class="chip ${late(r.avg) ? 'late' : ''}">śr. +${(r.avg / 60).toFixed(1).replace('.', ',')} min</span></div>`).join('') || '<p>Żadna linia nie ma teraz wyraźnych opóźnień.</p>'}`;
+    <h3>Najbardziej spóźnione linie (Gdańsk)</h3>${rank.map((r, i) => `<div class="row"><span>${i + 1}. <b class="badge">${esc(r.line)}</b><span class="muted">pojazdów: ${r.n}</span></span><span class="chip ${late(r.avg)}">śr. +${(r.avg / 60).toFixed(1).replace('.', ',')} min</span></div>`).join('') || '<p>Żadna linia nie ma teraz wyraźnych opóźnień.</p>'}`;
 }
 const plainText = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
 

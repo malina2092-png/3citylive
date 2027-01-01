@@ -315,3 +315,15 @@ body.dark .bdate input{color-scheme:dark}
 .stick .top .x{flex:none;width:38px;height:38px;border-radius:50%;padding:0;font-size:17px;background:var(--fg);color:var(--bg)}
 article details summary{color:var(--accent);padding:4px 0}
 #msgs h3{margin:18px 0 0}
+/* kolory opóźnień */
+.chip.d0,.line .row .chip.d0{background:#12802a!important;color:#fff!important}
+.veh.d0{background:#12802a!important}
+.chip.d1,.line .row .chip.d1{background:#c75f00!important;color:#fff!important}
+.veh.d1{background:#c75f00!important}
+.chip.d2,.line .row .chip.d2{background:#d71920!important;color:#fff!important}
+.veh.d2{background:#d71920!important}
+.chip.d3,.line .row .chip.d3{background:#6d0f28!important;color:#fff!important}
+.veh.d3{background:#6d0f28!important}
+.chip.d4,.line .row .chip.d4{background:#000000!important;color:#fff!important;border:1px solid #fff9}
+.veh.d4{background:#000000!important}
+.line .row .chip[class*=" d"]{padding:2px 8px;border-radius:10px;text-align:center}

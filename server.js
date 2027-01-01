@@ -281,3 +281,24 @@ http.createServer(async (req, res) => {
   get(...SOURCES['gda-messages'], messages).catch(e => console.error('komunikaty ZTM', e.message));
   get(...SOURCES['gda-changes'], changes).catch(e => console.error('zmiany na trasach', e.message));
 });
+
+// TYMCZASOWE: dlaczego brak odjazdów z Olimpijskiej (do usunięcia).
+setTimeout(async () => {
+  try {
+    const stops = JSON.parse(await allStops());
+    const list = Array.isArray(stops) ? stops : stops.stops;
+    const lines = JSON.parse(await combined('gda-stoplines', () => ''));
+    const routes = JSON.parse(await combined('gda-routes', () => '')).routes;
+    for (const s of list.filter(s => /olimpijska/i.test(s.name))) {
+      let live = '-';
+      if (s.stopId < 5000000) live = (JSON.parse(await get('https://ckan2.multimediagdansk.pl/departures?stopId=' + s.stopId, 15)).departures || []).length;
+      const ids = [...lines[s.stopId] || []];
+      console.log('diag słupek', s.stopId, s.name, s.code, 'ukryty', s.hidden, 'na żywo', live, 'linie', ids.map(id => (routes.find(r => r.id === id)?.line || '?') + ':' + id).join(','));
+      if (s.stopId < 5000000) for (const id of ids) {
+        const rows = JSON.parse(await get(`https://ckan2.multimediagdansk.pl/stopTimes?date=2027-01-01&routeId=${id}`, 60)).stopTimes || [];
+        const times = rows.filter(r => r.stopId === s.stopId && !r.nonpassenger && !r.virtual).map(r => r.departureTime.slice(11, 16)).sort();
+        console.log('diag odjazdy', s.stopId, 'route', id, times.length, times.filter(t => t >= '13:00').slice(0, 5).join(' '));
+      }
+    }
+  } catch (e) { console.log('diag błąd', e.message); }
+}, 20000);

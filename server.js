@@ -182,8 +182,10 @@ async function get(url, ttl, transform) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.time < ttl * 1000) return hit.body;
   const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  let body = await res.text();
+  // ZTM odpowiada 404, gdy linia nie ma rozkładu na dany dzień: to pusty rozkład, nie awaria
+  const none = res.status === 404 && url.includes('/stopTimes?');
+  if (!res.ok && !none) throw new Error('HTTP ' + res.status);
+  let body = none ? '{"stopTimes":[]}' : await res.text();
   const data = JSON.parse(body); // nie buforuj stron błędów
   if (transform) body = JSON.stringify(transform(data));
   if (cache.size > 150) cache.clear();

@@ -119,6 +119,8 @@ async function renderStop() {
     if (mine !== token) return;
     state.live = d.departures || [];
     showDepartures(head);
+    // ZTM nie podaje nic na żywo: od razu pokazujemy odjazdy z rozkładu
+    if (!state.live.length && !state.extra) moreDepartures();
     api('gda-boards').then(boards => {
       const texts = boards[s.stopId] || (stopById[s.stopId - 5000000]?.same === s.stopId ? boards[s.stopId - 5000000] : null) || [];
       const changed = texts.join() !== state.texts.join();

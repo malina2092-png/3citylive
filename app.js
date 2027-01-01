@@ -27,7 +27,13 @@ const icons = {
   train: svg('<path d="M7 2h10a3 3 0 013 3v10a3 3 0 01-3 3l2 4h-2.300l-1.500-3H8.800l-1.500 3H5l2-4a3 3 0 01-3-3V5a3 3 0 013-3zM6 6v5h12V6zm2.500 7.500a1.500 1.500 0 100 3 1.500 1.500 0 000-3zm7 0a1.500 1.500 0 100 3 1.500 1.500 0 000-3z"/>'),
   timetable: svg('<path d="M5 4h14v17H5zm2 5v2h10V9zm0 4v2h10v-2zm0 4v2h6v-2z"/>'),
 };
-const fleetOf = v => v.city === 'gda' ? fleet[v.code] : null;
+// dane z bazy ZTM z nałożonymi poprawkami z panelu administratora
+let fixes = load('fixes', {});
+function carOf(city, code) {
+  const base = city === 'gda' ? fleet[code] : null, fix = fixes[`${city}:${code}`];
+  return base || fix ? { ...base, ...fix } : null;
+}
+const fleetOf = v => carOf(v.city, v.code);
 const kind = v => v.type === 'TRAM' || /tram/i.test(fleetOf(v)?.transportationType || '') ? 'tram' : 'bus';
 
 // sam odnośnik do biblioteki map, bez domyślnej flagi
@@ -417,7 +423,7 @@ const CARRIER_NAMES = { 'PKM Gdynia': 'Przedsiębiorstwo Komunikacji Miejskiej',
 
 function carrierHtml(v, f) {
   // w bazie ZTM pole nazywa się z literówką: "carrirer"
-  const name = v.city === 'gda' ? f?.carrirer || f?.carrier : /^\d{4}$/.test(v.code) ? GDY_CARRIERS[v.code[0]] : null;
+  const name = f?.carrirer || f?.carrier || (v.city === 'gdy' && /^\d{4}$/.test(v.code) ? GDY_CARRIERS[v.code[0]] : null);
   const [organizer, site] = v.city === 'gda' ? ['ZTM w Gdańsku', 'ztm.gda.pl'] : ['ZKM w Gdyni', 'zkmgdynia.pl'];
   return `<div class="carrier"><span class="muted">Przewoźnik</span><b>${esc(name || 'brak danych')}</b>
     ${CARRIER_NAMES[name] ? `<span>${CARRIER_NAMES[name]}</span>` : ''}
@@ -425,15 +431,16 @@ function carrierHtml(v, f) {
 }
 
 function vehicleHtml(v) {
-  const f = v.city === 'gda' ? fleet[v.code] : null;
+  const f = carOf(v.city, v.code);
+  const fixButton = `<button class="ghost" data-fixcar="${esc(v.city + ':' + v.code)}">✎ Popraw dane pojazdu</button>`;
   const hero = (title, sub) => `<div class="vhero"><span class="vnum">${esc(v.code)}</span><span><b>${esc(title)}</b><small>${esc(sub)}</small></span></div>`;
-  if (!f) return hero(v.city === 'gdy' ? 'Pojazd ZKM Gdynia' : 'Pojazd ZTM Gdańsk', 'Brak danych o modelu') + carrierHtml(v);
+  if (!f) return hero(v.city === 'gdy' ? 'Pojazd ZKM Gdynia' : 'Pojazd ZTM Gdańsk', 'Brak danych o modelu') + carrierHtml(v) + fixButton;
   const stats = [['Siedzące', f.seats], ['Stojące', f.standingPlaces], ['Długość', f.length && f.length + ' m']].filter(([, x]) => x);
   const kit = [['airConditioning', '❄', 'Klimatyzacja'], ['wheelchairsRamp', '♿', 'Rampa'], ['usb', '🔌', 'USB'], ['ticketMachine', '💳', 'Biletomat'], ['bikeHolders', '🚲', 'Rowery']];
-  return hero(`${f.brand} ${f.model}`, f.productionYear ? `rok produkcji ${f.productionYear}` : '') +
+  return hero(`${f.brand || ''} ${f.model || ''}`.trim() || 'Pojazd', f.productionYear ? `rok produkcji ${f.productionYear}` : '') +
     (/^https:/.test(f.photo) ? `<img class="vphoto" src="${esc(f.photo)}" alt="Zdjęcie pojazdu">` : '') +
     `<div class="vstats">${stats.map(([n, x]) => `<div><b>${esc(x)}</b><small>${n}</small></div>`).join('')}</div>` +
-    `<div class="vkit">${kit.map(([k, icon, n]) => `<span class="${f[k] ? 'yes' : 'no'}">${icon} ${n}</span>`).join('')}</div>` + carrierHtml(v, f);
+    `<div class="vkit">${kit.map(([k, icon, n]) => `<span class="${f[k] ? 'yes' : 'no'}">${icon} ${n}</span>`).join('')}</div>` + carrierHtml(v, f) + fixButton;
 }
 
 const addDays = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
@@ -596,7 +603,7 @@ function menuHtml() {
   const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
   return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje, trolejbusy i SKM</p>
     <div class="tiles">${[['map', 'Mapa', 'map'], ['star', 'Ulubione', 'favs'], ['alert', 'Komunikaty', 'msgs'], ['table', 'Rozkład jazdy', 'times'],
-      ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['table', 'Pojazdy na linii', 'online'], ['chart', 'Statystyki', 'stats']]
+      ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['table', 'Pojazdy na linii', 'online'], ['bus', 'Panel administratora', 'admin'], ['chart', 'Statystyki', 'stats']]
       .map(([i, n, go]) => tile(i, n, `data-go="${go}"`)).join('')}</div>
     <h2 class="big">Ustawienia</h2><div class="tiles">
       ${tile('city', 'Miasto', 'data-set="city"', cityName())}

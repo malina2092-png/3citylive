@@ -1,8 +1,8 @@
 // Aplikacja otwiera się z zapisanej kopii (bez czekania na serwer), dane na żywo zawsze z sieci.
 // Nowa wersja: zmiana numeru poniżej pobiera w tle komplet plików na następne otwarcie.
-const C = 'app-v63';
+const C = 'app-v64';
 const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.';
-const FILES = ['./', 'style.css', 'app.js', 'pages.js', 'plan.js', 'brigades.js', 'online.js', 'manifest.webmanifest', 'icon-192.png'];
+const FILES = ['./', 'style.css', 'app.js', 'pages.js', 'plan.js', 'brigades.js', 'online.js', 'admin.js', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(async c => {
   await c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })));
   // biblioteka mapy z zewnątrz: jej brak nie może zablokować aktualizacji aplikacji

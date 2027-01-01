@@ -106,7 +106,7 @@ function departureCard(x) {
   return `<button class="card dep" ${vehicle ? `data-vehicle="${esc(vehicle.key)}"` : ''}>
     <span class="badge ${typeClass(routes?.find(r => r.line === String(x.routeShortName) && (r.city || 'gda') === city)?.type)}">${esc(x.routeShortName)}</span>
     <span class="grow">${esc(x.headsign)}${brigade ? ` <span class="brig">bryg. ${esc(brigade)}</span>` : ''}
-    <br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''} ${features(city === 'gda' ? fleet[x.vehicleCode] : null)}</span></span>
+    <br><span class="muted">${live ? `<em class="live">◉</em> ${delayText(x.delayInSeconds)}` : 'wg rozkładu'}${x.vehicleCode ? ' · nr ' + esc(x.vehicleCode) : ''} ${features(carOf(city, x.vehicleCode))}</span></span>
     <span class="when"><big>${depMode === 'clock' ? hm(x.estimatedTime) : until(left)}</big>${changed ? `<s>${hm(x.theoreticalTime)}</s>` : ''}<span class="chip ${late(x.delayInSeconds)}">${depMode === 'clock' ? until(left) : hm(x.estimatedTime)}</span></span></button>`;
 }
 
@@ -444,7 +444,7 @@ function favRow(i, edit) {
     const n = vehicles.filter(v => String(v.line).toUpperCase() === i.line).length;
     title = 'Linia ' + i.line; sub = n ? `na trasie: ${n}` : 'teraz nie jedzie'; go = `data-line="${esc(i.line)}"`;
   } else {
-    const v = vehicles.find(x => x.city === i.city && x.code === i.code), f = i.city === 'gda' ? fleet[i.code] : null;
+    const v = vehicles.find(x => x.city === i.city && x.code === i.code), f = carOf(i.city, i.code);
     if (v) { icon = icons[kind(v)]; go = `data-veh="${esc(v.key)}"`; state = `<b>${esc(v.line)}</b>${brigadeNo(v) ? '<small>/' + esc(brigadeNo(v)) + '</small>' : ''} ${esc(v.headsign || '')}`; }
     title = '#' + i.code; sub = [cityLabel(i.city), f ? `${f.brand} ${f.model}` : ''].filter(Boolean).join(' · ');
     if (!v) state = '<span class="muted">nie jedzie teraz</span>';

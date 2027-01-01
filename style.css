@@ -372,3 +372,7 @@ article details summary{color:var(--accent);padding:4px 0}
 #grid .grid button.both,.legend .both{background:linear-gradient(135deg,#c8102e 50%,#1565c0 50%);border-color:transparent;color:#fff}
 #grid .grid button.skm{border-color:#e9b800}
 .legend{display:flex;gap:8px;font-size:13px}.legend span{padding:3px 10px;border-radius:8px}
+.fixfind{display:flex;gap:8px}.fixfind select,.fixfind input,.fixrow input{font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--edge);background:transparent;color:inherit}
+.fixfind input{flex:1;min-width:0}.fixrow{display:block;margin:8px 0}.fixrow input{display:block;width:100%;box-sizing:border-box;margin-top:4px}
+.fixcheck{display:flex;gap:10px;align-items:center;padding:8px 0}.fixcheck input{width:20px;height:20px}
+#page .fixcheck input{width:22px;height:22px;flex:none;padding:0;margin:0}

@@ -8,6 +8,9 @@ body.light.p-pink{--bg:#f6f7f9;--card:#fff;--raised:#e9ebf0;--line:#dde0e6;--edg
 body.light.p-violet{--bg:#f6f7f9;--card:#fff;--raised:#e9ebf0;--line:#dde0e6;--edge:#c3c8d2;--dim:#a3a9b5;--fg:#17191d;--muted:#5d636e;--note:#fff;--hi:#5b3fc4;--accent:#5b3fc4}
 body.light.p-navy{--bg:#f6f7f9;--card:#fff;--raised:#e9ebf0;--line:#dde0e6;--edge:#c3c8d2;--dim:#a3a9b5;--fg:#17191d;--muted:#5d636e;--note:#fff;--hi:#9a5a00;--accent:#9a5a00}
 *{box-sizing:border-box}
+/* podwójne stuknięcie i rozsunięcie palców przybliżają tylko mapę, nigdy całej aplikacji */
+*{touch-action:manipulation}
+.leaflet-container{touch-action:none}
 [hidden]{display:none!important}
 body{margin:0;position:fixed;inset:0;display:flex;flex-direction:column;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg);padding-top:env(safe-area-inset-top)}
 main{flex:1;position:relative;min-height:0;overflow:hidden}

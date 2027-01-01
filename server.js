@@ -21,6 +21,20 @@ const SOURCES = {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const cache = new Map();
+// spakowane odpowiedzi: przy słabym procesorze nie pakujemy dwa razy tego samego
+const packed = new Map();
+function pack(body) {
+  let zip = packed.get(body);
+  if (!zip) {
+    zip = zlib.gzipSync(body);
+    if (body.length > 20000) {
+      packed.set(body, zip);
+      if (packed.size > 12) packed.delete(packed.keys().next().value);
+    }
+  }
+  return zip;
+}
+const files = new Map();
 const PUBLIC = ['index.html', 'style.css', 'app.js', 'sw.js', 'pages.js', 'plan.js', 'brigades.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 // Zbiera przystanki ze wszystkich list w pliku; nowsza data nadpisuje starszą.
@@ -255,7 +269,7 @@ http.createServer(async (req, res) => {
       if (/gzip/.test(req.headers['accept-encoding'] || '')) {
         head['Content-Encoding'] = 'gzip';
         res.writeHead(200, head);
-        return res.end(zlib.gzipSync(body));
+        return res.end(pack(body));
       }
       res.writeHead(200, head);
       res.end(body);
@@ -268,10 +282,18 @@ http.createServer(async (req, res) => {
   const name = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
   if (!PUBLIC.includes(name)) { res.writeHead(404); return res.end('Nie znaleziono'); }
   const file = path.join(__dirname, name);
+  const type = TYPES[path.extname(file)] || 'application/octet-stream';
+  const send = ({ data, zip }) => {
+    const small = zip && /gzip/.test(req.headers['accept-encoding'] || '');
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...small && { 'Content-Encoding': 'gzip' } });
+    res.end(small ? zip : data);
+  };
+  if (files.has(name)) return send(files.get(name));
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Nie znaleziono'); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
-    res.end(data);
+    const entry = { data, zip: /\.(html|js|css|webmanifest)$/.test(name) ? zlib.gzipSync(data, { level: 9 }) : null };
+    files.set(name, entry);
+    send(entry);
   });
 }).listen(process.env.PORT || 3000, () => {
   console.log('http://localhost:' + (process.env.PORT || 3000));

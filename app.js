@@ -32,6 +32,8 @@ const kind = v => v.type === 'TRAM' || /tram/i.test(fleetOf(v)?.transportationTy
 
 // sam odnośnik do biblioteki map, bez domyślnej flagi
 L.Control.Attribution.prototype.options.prefix = '<a href="https://leafletjs.com">Leaflet</a>';
+// Safari na iPhonie ignoruje blokadę powiększania strony z nagłówka
+for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
 const map = L.map('map', { zoomControl: false }).setView(startAt?.center || [54.40, 18.58], startAt?.zoom || 12);
 if (startAt?.me) map.locate({ setView: true, maxZoom: 15 });
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);

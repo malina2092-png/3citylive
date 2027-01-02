@@ -335,6 +335,12 @@ async function renderLine(v, put) {
   }
   const dirs = [...ends].map(([end, list]) => ({ ...mergeVariants(list, true)[0], end })).sort((a, b) => b.total - a.total);
   if (!dirs.length) return put(back + '<p>Ta linia nie ma teraz kursów w rozkładzie.</p>');
+  // w pociągach najpierw wybiera się kierunek, dopiero potem widać trasę
+  if (route.city === 'skm' && v.dir == null && dirs.length > 1) {
+    if (put(back + `<h3>Wybierz kierunek</h3>${dirs.map((d, i) => `<button class="row" data-dir="${i}"><span>${esc(d.end)}</span><span>›</span></button>`).join('')}`))
+      $('tv').querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { view = { ...v, dir: Number(b.dataset.dir) }; renderTimes(); });
+    return;
+  }
   const dir = dirs[v.dir] || dirs[0];
   const name = id => esc(stopName(stopById[id]));
   const first = dir.stops[0].min;

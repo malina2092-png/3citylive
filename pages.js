@@ -297,6 +297,9 @@ const isDepot = id => /zajezdnia/i.test(stopById[id]?.name || '');
 const depotName = id => stopById[id].name.replace(/zajezdnia/i, '').replace(/\s+T?\d+$/i, '').trim().toLowerCase()
   .replace(/(^|[\s-])(\p{L})/gu, (m, gap, c) => gap + c.toUpperCase()) + ' Zajezdnia';
 
+// nazwy kierunków pełniejsze niż nazwa przystanku
+const END_NAMES = { 'Szkoła Metropolitalna': 'Kowale Szkoła Metropolitalna' };
+
 async function renderLine(v, put) {
   const all = await getRoutes(), route = all.find(r => r.ids.includes(v.routeId));
   const ids = SHARED.has(route.line) ? all.filter(r => r.line === route.line).flatMap(r => r.ids) : route.ids;
@@ -325,7 +328,8 @@ async function renderLine(v, put) {
   // jeden kierunek na każdą końcówkę trasy, także skróconą i zjazd do zajezdni
   const ends = new Map();
   for (const x of found.values()) {
-    const id = x.run.at(-1).stopId, end = isDepot(id) ? depotName(id) : stopById[id]?.name || 'Przystanek';
+    const id = x.run.at(-1).stopId, name = isDepot(id) ? depotName(id) : stopById[id]?.name || 'Przystanek';
+    const end = END_NAMES[name] || name;
     if (!ends.has(end)) ends.set(end, []);
     ends.get(end).push(x);
   }

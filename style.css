@@ -380,3 +380,6 @@ article details summary{color:var(--accent);padding:4px 0}
 #page .fixfind{flex-direction:column}
 #page .fixfind input{flex:none;width:100%;box-sizing:border-box;font-size:28px;font-weight:700;padding:18px;text-align:center}
 #page .fixfind select{padding:12px;font-size:17px}
+.user{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--edge)}.user b{flex:1;min-width:120px}
+.user select{font-size:16px;padding:8px;border-radius:10px;border:1px solid var(--edge);background:transparent;color:inherit}
+#authform .primary,#authform .ghost{display:block;width:100%;margin-top:10px}

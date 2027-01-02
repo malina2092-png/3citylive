@@ -28,7 +28,7 @@ const icons = {
   timetable: svg('<path d="M5 4h14v17H5zm2 5v2h10V9zm0 4v2h10v-2zm0 4v2h6v-2z"/>'),
 };
 // dane z bazy ZTM z nałożonymi poprawkami z panelu administratora
-let fixes = load('fixes', {});
+let fixes = load('sharedFixes', {});
 function carOf(city, code) {
   const base = city === 'gda' ? fleet[code] : null, fix = fixes[`${city}:${code}`];
   return base || fix ? { ...base, ...fix } : null;
@@ -432,7 +432,7 @@ function carrierHtml(v, f) {
 
 function vehicleHtml(v) {
   const f = carOf(v.city, v.code);
-  const fixButton = `<button class="ghost" data-fixcar="${esc(v.city + ':' + v.code)}">✎ Popraw dane pojazdu</button>`;
+  const fixButton = canFix() ? `<button class="ghost" data-fixcar="${esc(v.city + ':' + v.code)}">✎ Popraw dane pojazdu</button>` : '';
   const hero = (title, sub) => `<div class="vhero"><span class="vnum">${esc(v.code)}</span><span><b>${esc(title)}</b><small>${esc(sub)}</small></span></div>`;
   if (!f) return hero(v.city === 'gdy' ? 'Pojazd ZKM Gdynia' : 'Pojazd ZTM Gdańsk', 'Brak danych o modelu') + carrierHtml(v) + fixButton;
   const stats = [['Siedzące', f.seats], ['Stojące', f.standingPlaces], ['Długość', f.length && f.length + ' m']].filter(([, x]) => x);
@@ -603,7 +603,8 @@ function menuHtml() {
   const tile = (icon, name, attr, value) => `<button class="tile" ${attr}>${svg(tileIcons[icon])}<span>${name}</span>${value ? `<small>${value}</small>` : ''}</button>`;
   return `<h2 class="big">Menu</h2><p class="muted">Trójmiasto – autobusy, tramwaje, trolejbusy i SKM</p>
     <div class="tiles">${[['map', 'Mapa', 'map'], ['star', 'Ulubione', 'favs'], ['alert', 'Komunikaty', 'msgs'], ['table', 'Rozkład jazdy', 'times'],
-      ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['table', 'Pojazdy na linii', 'online'], ['bus', 'Panel administratora', 'admin'], ['chart', 'Statystyki', 'stats']]
+      ['search', 'Połączenia', 'plan'], ['search', 'Szukaj pojazdu', 'find'], ['clock', 'Opóźnienia', 'delays'], ['bus', 'Rozkład brygad', 'brigades'], ['table', 'Pojazdy na linii', 'online'], ['star', account ? 'Konto' : 'Zaloguj się', 'account'],
+      ...account?.role === 'admin' ? [['bus', 'Panel administratora', 'admin']] : account?.role === 'mod' ? [['bus', 'Panel moderatora', 'mod']] : [], ['chart', 'Statystyki', 'stats']]
       .map(([i, n, go]) => tile(i, n, `data-go="${go}"`)).join('')}</div>
     <h2 class="big">Ustawienia</h2><div class="tiles">
       ${tile('city', 'Miasto', 'data-set="city"', cityName())}
@@ -617,7 +618,7 @@ function menuHtml() {
       ${tile('time', 'Nie wygaszaj ekranu', 'data-set="awake"', !('wakeLock' in navigator) ? 'niedostępne' : awake ? 'włączone' : 'wyłączone')}
     </div>
     <p class="muted">Dane: ZTM w Gdańsku, otwarte dane Gdyni i PKP SKM w Trójmieście (CC BY). Mapa: OpenStreetMap.</p>
-    <p class="muted">Wersja aplikacji: 71</p>`;
+    <p class="muted">Wersja aplikacji: 72</p>`;
 }
 
 function changeSetting(k) {

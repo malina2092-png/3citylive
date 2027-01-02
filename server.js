@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const accounts = require('./accounts');
 const gdynia = require('./gdynia');
 const planner = require('./planner');
 const skm = require('./skm');
@@ -246,6 +247,7 @@ async function combined(name, q) {
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname.startsWith('/api/')) {
+    if (await accounts.handle(req, res, u.pathname.slice(5))) return;
     const name = u.pathname.slice(5);
     let src = SOURCES[name];
     const q = k => u.searchParams.get(k) || '';
@@ -297,6 +299,7 @@ http.createServer(async (req, res) => {
   });
 }).listen(process.env.PORT || 3000, () => {
   console.log('http://localhost:' + (process.env.PORT || 3000));
+  accounts.check().catch(e => console.error('konta: baza', e.message));
   gdynia.load().catch(e => console.error(e.message));
   skm.load().catch(e => console.error('SKM', e.message));
   for (const f of [stopBoards, ticketMachines]) f().catch(e => console.error(f.name, e.message));

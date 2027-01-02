@@ -312,7 +312,7 @@ setTimeout(async () => {
     const stops = JSON.parse(await allStops()).stops || [], list = Array.isArray(stops) ? stops : Object.values(stops);
     const name = id => { const s = list.find(x => x.stopId === id); return s ? `${s.name || s.stopName} ${s.code || s.stopCode || ''}${s.hidden || s.nonpassenger ? '[N]' : ''}` : '?' + id; };
     for (const date of ['2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-07', '2027-01-08']) {
-      const rows = (await (await fetch(GDA + 'stopTimes?date=' + date + '&routeId=213')).json()).stopTimes || [], runs = new Map(), seen = new Map();
+      const rows = (await (await fetch('https://ckan2.multimediagdansk.pl/stopTimes?date=' + date + '&routeId=213')).json()).stopTimes || [], runs = new Map(), seen = new Map();
       for (const r of rows) { const k = r.tripId + '|' + r.busServiceName; if (!runs.has(k)) runs.set(k, []); runs.get(k).push(r); }
       for (const run of runs.values()) {
         run.sort((a, b) => a.stopSequence - b.stopSequence);

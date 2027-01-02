@@ -617,7 +617,7 @@ function menuHtml() {
       ${tile('time', 'Nie wygaszaj ekranu', 'data-set="awake"', !('wakeLock' in navigator) ? 'niedostępne' : awake ? 'włączone' : 'wyłączone')}
     </div>
     <p class="muted">Dane: ZTM w Gdańsku, otwarte dane Gdyni i PKP SKM w Trójmieście (CC BY). Mapa: OpenStreetMap.</p>
-    <p class="muted">Wersja aplikacji: 67</p>`;
+    <p class="muted">Wersja aplikacji: 68</p>`;
 }
 
 function changeSetting(k) {

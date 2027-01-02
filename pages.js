@@ -293,7 +293,9 @@ function mergeVariants(variants, one) {
 }
 
 const isDepot = id => /zajezdnia/i.test(stopById[id]?.name || '');
-const depotName = id => stopById[id].name.replace(/\s+T?\d+$/i, '');
+// „Zajezdnia NOWY PORT T1” → „Nowy Port Zajezdnia”
+const depotName = id => stopById[id].name.replace(/zajezdnia/i, '').replace(/\s+T?\d+$/i, '').trim().toLowerCase()
+  .replace(/(^|[\s-])(\p{L})/gu, (m, gap, c) => gap + c.toUpperCase()) + ' Zajezdnia';
 
 async function renderLine(v, put) {
   const all = await getRoutes(), route = all.find(r => r.ids.includes(v.routeId));
@@ -320,28 +322,19 @@ async function renderLine(v, put) {
       found.get(key).count++;
     }
   }
-  // wyjazdy i zjazdy pokazujemy osobno, nie mieszamy ich ze zwykłymi kursami
-  const kinds = new Map();
+  // jeden kierunek na każdą końcówkę trasy, także skróconą i zjazd do zajezdni
+  const ends = new Map();
   for (const x of found.values()) {
-    const [a, b] = [x.run[0], x.run.at(-1)].map(r => isDepot(r.stopId) ? depotName(r.stopId) : '');
-    const k = `${a}|${b}`;
-    if (!kinds.has(k)) kinds.set(k, { out: a, home: b, list: [] });
-    kinds.get(k).list.push(x);
+    const id = x.run.at(-1).stopId, end = isDepot(id) ? depotName(id) : stopById[id]?.name || 'Przystanek';
+    if (!ends.has(end)) ends.set(end, []);
+    ends.get(end).push(x);
   }
-  const dirs = [...kinds.values()].sort((a, b) => !!(a.out || a.home) - !!(b.out || b.home))
-    .flatMap(k => {
-      // dwa kierunki o tej samej nazwie łączymy w jeden
-      const end = g => stopById[g.variants[0].run.at(-1).stopId]?.name, same = new Map();
-      for (const g of mergeVariants(k.list)) same.set(end(g), [...same.get(end(g)) || [], g]);
-      return [...same.values()].map(gs => gs.length > 1 ? mergeVariants(gs.flatMap(g => g.variants), true)[0] : gs[0])
-        .map(g => ({ ...g, out: k.out, home: k.home }));
-    });
+  const dirs = [...ends].map(([end, list]) => ({ ...mergeVariants(list, true)[0], end })).sort((a, b) => b.total - a.total);
   if (!dirs.length) return put(back + '<p>Ta linia nie ma teraz kursów w rozkładzie.</p>');
   const dir = dirs[v.dir] || dirs[0];
   const name = id => esc(stopName(stopById[id]));
   const first = dir.stops[0].min;
-  const label = d => `${d.home ? 'Zjazd: ' : d.out ? 'Wyjazd: ' : ''}${esc(stopById[d.variants[0].run.at(-1).stopId]?.name || 'Przystanek')}`;
-  const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map((d, i) => `<option value="${i}" ${d === dir ? 'selected' : ''}>${label(d)}</option>`).join('')}</select></label>
+  const ok = put(back + `<label class="muted">Kierunek<select id="dir">${dirs.map((d, i) => `<option value="${i}" ${d === dir ? 'selected' : ''}>${esc(d.end)}</option>`).join('')}</select></label>
     <div id="mini"></div><p class="muted">Wszystkie warianty trasy razem.</p><div class="line">${dir.stops.map((x, i) => `<div class="row"><span class="off">${x.min - first} min</span><i></i>
       <span class="grow">${name(x.id)}${x.count < dir.total ? '<small class="some">tylko część kursów</small>' : ''}</span>
       ${isDepot(x.id) ? '' : `<button data-table="${Number(x.id)}" data-only="${Number(route.ids[0])}">Rozkład</button><button data-live="${Number(x.id)}">Odjazdy</button>`}</div>`).join('')}</div>`);

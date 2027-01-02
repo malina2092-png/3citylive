@@ -376,3 +376,7 @@ article details summary{color:var(--accent);padding:4px 0}
 .fixfind input{flex:1;min-width:0}.fixrow{display:block;margin:8px 0}.fixrow input{display:block;width:100%;box-sizing:border-box;margin-top:4px}
 .fixcheck{display:flex;gap:10px;align-items:center;padding:8px 0}.fixcheck input{width:20px;height:20px}
 #page .fixcheck input{width:22px;height:22px;flex:none;padding:0;margin:0}
+/* numer pojazdu na całą szerokość, miasto nad nim */
+#page .fixfind{flex-direction:column}
+#page .fixfind input{flex:none;width:100%;box-sizing:border-box;font-size:28px;font-weight:700;padding:18px;text-align:center}
+#page .fixfind select{padding:12px;font-size:17px}

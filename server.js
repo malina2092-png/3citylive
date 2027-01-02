@@ -305,3 +305,22 @@ http.createServer(async (req, res) => {
   get(...SOURCES['gda-messages'], messages).catch(e => console.error('komunikaty ZTM', e.message));
   get(...SOURCES['gda-changes'], changes).catch(e => console.error('zmiany na trasach', e.message));
 });
+
+// TYMCZASOWE: kierunki linii 213 (do usunięcia)
+setTimeout(async () => {
+  try {
+    const stops = JSON.parse(await allStops()).stops || [], list = Array.isArray(stops) ? stops : Object.values(stops);
+    const name = id => { const s = list.find(x => x.stopId === id); return s ? `${s.name || s.stopName} ${s.code || s.stopCode || ''}${s.hidden || s.nonpassenger ? '[N]' : ''}` : '?' + id; };
+    for (const date of ['2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-07', '2027-01-08']) {
+      const rows = (await (await fetch(GDA + 'stopTimes?date=' + date + '&routeId=213')).json()).stopTimes || [], runs = new Map(), seen = new Map();
+      for (const r of rows) { const k = r.tripId + '|' + r.busServiceName; if (!runs.has(k)) runs.set(k, []); runs.get(k).push(r); }
+      for (const run of runs.values()) {
+        run.sort((a, b) => a.stopSequence - b.stopSequence);
+        const k = `${name(run[0].stopId)} -> ${name(run.at(-1).stopId)} (${run.length} przyst., virtual ${run.filter(r => r.virtual).length}, niepas ${run.filter(r => r.nonpassenger).length})`;
+        seen.set(k, (seen.get(k) || 0) + 1);
+      }
+      console.log('D213', date, rows.length, JSON.stringify([...seen]));
+    }
+    console.log('D213 szkoła:', JSON.stringify(list.filter(s => /metropolit/i.test(s.name || s.stopName))));
+  } catch (e) { console.log('D213 błąd', e.message); }
+}, 20000);
